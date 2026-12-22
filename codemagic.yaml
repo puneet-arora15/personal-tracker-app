@@ -1,0 +1,24 @@
+# Builds an UNSIGNED .ipa on Codemagic's free tier (manual start only).
+# Download PersonalTracker.ipa from the build's artifacts, then sign + install
+# it from Linux:  xtool install PersonalTracker.ipa
+workflows:
+  ios-unsigned:
+    name: iOS unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Get packages
+        script: flutter pub get
+      - name: Build without code signing
+        script: flutter build ios --release --no-codesign
+      - name: Package .ipa
+        script: |
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr PersonalTracker.ipa Payload
+    artifacts:
+      - PersonalTracker.ipa
