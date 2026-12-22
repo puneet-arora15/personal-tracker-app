@@ -20,7 +20,11 @@ class Todo {
   final String title;
   final String? due;
   final String priority;
-  bool done;
+  final bool done;
+
+  /// Due date is a YYYY-MM-DD string, so plain string comparison orders dates.
+  bool isOverdue(DateTime now) =>
+      !done && due != null && due!.compareTo(now.toIso8601String().substring(0, 10)) < 0;
 }
 
 /// Holds connection settings and the to-do list; talks to the tracker's /api.
@@ -71,7 +75,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> refresh() async {
     try {
-      final r = await _send(() => http.get(_uri('/todos'), headers: _headers));
+      final r = await _send(() => http.get(_uri('/todos?status=all'), headers: _headers));
       todos = (jsonDecode(r.body) as List).map((j) => Todo.fromJson(j)).toList();
       error = null;
     } catch (e) {
@@ -80,13 +84,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> add(String title) async {
-    await _send(() => http.post(_uri('/todos'), headers: _headers, body: jsonEncode({'title': title})));
+  Future<void> add(String title, {String? due, String priority = 'normal'}) async {
+    final body = {'title': title, 'priority': priority, if (due != null) 'due': due};
+    await _send(() => http.post(_uri('/todos'), headers: _headers, body: jsonEncode(body)));
     await refresh();
   }
 
-  Future<void> complete(Todo t) async {
-    await _send(() => http.patch(_uri('/todos/${t.id}'), headers: _headers, body: jsonEncode({'done': true})));
+  /// An empty [due] clears the date.
+  Future<void> edit(Todo t, {required String title, required String due, required String priority}) async {
+    final body = {'title': title, 'due': due, 'priority': priority};
+    await _send(() => http.patch(_uri('/todos/${t.id}'), headers: _headers, body: jsonEncode(body)));
+    await refresh();
+  }
+
+  Future<void> setDone(Todo t, bool done) async {
+    await _send(() => http.patch(_uri('/todos/${t.id}'), headers: _headers, body: jsonEncode({'done': done})));
     await refresh();
   }
 
