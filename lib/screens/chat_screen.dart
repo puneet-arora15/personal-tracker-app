@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../app_state.dart';
+import '../state/app_state.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.state});
@@ -26,7 +26,9 @@ class _ChatScreenState extends State<ChatScreen> {
     String reply;
     try {
       final added = await widget.state.chat(text);
-      reply = added.isEmpty ? 'No tasks found in that.' : 'Added:\n${added.map((t) => '• $t').join('\n')}';
+      reply = added.isEmpty
+          ? 'No tasks found in that.'
+          : 'Added:\n${added.map((t) => '• $t').join('\n')}';
     } catch (e) {
       reply = 'Failed: $e';
     }
@@ -38,38 +40,57 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        Expanded(
-          child: messages.isEmpty
-              ? const Center(child: Text('Tell me what you need to do.\n"Call plumber Friday, renew car insurance"', textAlign: TextAlign.center))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: messages.length,
-                  itemBuilder: (_, i) {
-                    final m = messages[i];
-                    return Align(
-                      alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Card(
-                        color: m.mine ? Theme.of(context).colorScheme.primaryContainer : null,
-                        child: Padding(padding: const EdgeInsets.all(10), child: Text(m.text)),
-                      ),
-                    );
-                  },
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: messages.isEmpty
+            ? const Center(
+                child: Text(
+                  'Tell me what you need to do.\n"Call plumber Friday, renew car insurance"',
+                  textAlign: TextAlign.center,
                 ),
-        ),
-        if (sending) const LinearProgressIndicator(),
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(children: [
+              )
+            : ListView.builder(
+                padding: const EdgeInsets.all(12),
+                itemCount: messages.length,
+                itemBuilder: (_, i) {
+                  final m = messages[i];
+                  return Align(
+                    alignment: m.mine
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: Card(
+                      color: m.mine
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Text(m.text),
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
+      if (sending) const LinearProgressIndicator(),
+      Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(
+          children: [
             Expanded(
               child: TextField(
                 controller: input,
                 onSubmitted: (_) => send(),
-                decoration: const InputDecoration(hintText: 'Message', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                  hintText: 'Message',
+                  border: OutlineInputBorder(),
+                ),
               ),
             ),
             IconButton(onPressed: send, icon: const Icon(Icons.send)),
-          ]),
+          ],
         ),
-      ]);
+      ),
+    ],
+  );
 }

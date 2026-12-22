@@ -1,6 +1,6 @@
 {
-    "name": "personal_tracker_app",
-    "short_name": "personal_tracker_app",
+    "name": "Tracker",
+    "short_name": "Tracker",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

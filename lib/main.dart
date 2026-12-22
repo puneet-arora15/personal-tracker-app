@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'app_state.dart';
+import 'core/theme.dart';
 import 'screens/chat_screen.dart';
-import 'screens/settings_screen.dart';
+import 'screens/more/more_screen.dart';
+import 'screens/stats_screen.dart';
+import 'screens/today/today_screen.dart';
 import 'screens/todos_screen.dart';
-import 'screens/tracker_screen.dart';
+import 'state/app_state.dart';
 
 void main() => runApp(const TrackerApp());
 
@@ -13,15 +15,11 @@ class TrackerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Personal Tracker',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          brightness: Brightness.dark,
-          colorSchemeSeed: const Color(0xFFE8FF47), // tracker accent
-          useMaterial3: true,
-        ),
-        home: const Home(),
-      );
+    title: 'Personal Tracker',
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(),
+    home: const Home(),
+  );
 }
 
 class Home extends StatefulWidget {
@@ -56,26 +54,42 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: state,
-        builder: (context, _) => Scaffold(
-          body: SafeArea(
-            child: IndexedStack(index: index, children: [
-              TrackerScreen(state: state),
-              ChatScreen(state: state),
-              TodosScreen(state: state),
-              SettingsScreen(state: state),
-            ]),
+    listenable: state,
+    builder: (context, _) => Scaffold(
+      body: SafeArea(
+        child: !state.loaded
+            ? const Center(child: CircularProgressIndicator())
+            : IndexedStack(
+                index: index,
+                children: [
+                  TodayScreen(state: state),
+                  StatsScreen(state: state),
+                  ChatScreen(state: state),
+                  TodosScreen(state: state),
+                  MoreScreen(state: state),
+                ],
+              ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (i) => setState(() => index = i),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.today_outlined),
+            label: 'Today',
           ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: index,
-            onDestinationSelected: (i) => setState(() => index = i),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), label: 'Tracker'),
-              NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
-              NavigationDestination(icon: Icon(Icons.checklist), label: 'To-do'),
-              NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
-            ],
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            label: 'Stats',
           ),
-        ),
-      );
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline),
+            label: 'Chat',
+          ),
+          NavigationDestination(icon: Icon(Icons.checklist), label: 'To-do'),
+          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
+        ],
+      ),
+    ),
+  );
 }
