@@ -29,9 +29,14 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     func authorizationStatus() async -> UNAuthorizationStatus { await center.notificationSettings().authorizationStatus }
 
-    /// Replaces everything pending with [planned].
-    func replaceAll(with planned: [PlannedNotification]) async {
-        center.removeAllPendingNotificationRequests()
+    /// Everything, snoozed ones included.
+    func removeAll() { center.removeAllPendingNotificationRequests() }
+
+    /// Replaces the planned notifications with [planned]; see `BackgroundRefresh.obsolete` for what stays.
+    func replan(with planned: [PlannedNotification], unloadedDays: Set<String>) async {
+        let pending = await center.pendingNotificationRequests().map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers:
+            BackgroundRefresh.obsolete(pending: pending, planned: planned.map(\.id), unloadedDays: unloadedDays))
         let status = await authorizationStatus()
         guard status == .authorized || status == .provisional else { return }
         for n in planned {
@@ -83,7 +88,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             await AppModel.shared.tickPending(date: date, dow: dow, items: items)
         case Self.snoozeAction:
             let content = response.notification.request.content.mutableCopy() as! UNMutableNotificationContent
-            try? await center.add(UNNotificationRequest(identifier: "snooze-\(UUID().uuidString)", content: content,
+            try? await center.add(UNNotificationRequest(identifier: "\(BackgroundRefresh.snoozePrefix)\(UUID().uuidString)", content: content,
                                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)))
         default:
             await MainActor.run { AppModel.shared.deepLink = DeepLink(date: date, blockID: blockID) }
