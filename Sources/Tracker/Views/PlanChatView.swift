@@ -27,6 +27,7 @@ struct PlanChatView: View {
         "Free up 2–4pm this afternoon",
         "Add a 30 min walk after lunch",
         "Make today lighter — I'm tired",
+        "Raise my lat pulldown by 2kg",
         "Add 'call plumber' to my tasks for Friday",
     ]
 
@@ -98,7 +99,7 @@ struct PlanChatView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("✨").font(.system(size: 40))
             Text("Tell me how you want the day to change").font(.system(.title3, design: .rounded, weight: .bold))
-            Text("I'll propose edits to your schedule and tasks. Nothing changes until you tap Apply.")
+            Text("I'll propose edits to your schedule, tasks and gym plan. Nothing changes until you tap Apply.")
                 .font(.subheadline).foregroundStyle(Theme.dim)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(suggestions, id: \.self) { s in

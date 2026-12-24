@@ -91,7 +91,7 @@ final class AppModel {
         guard let api else { return }
         capabilities = (try? await api.capabilities()) ?? nil
         rebuildAPI()
-        if plans.isEmpty { plans = (try? await self.api!.gymPlans()) ?? [:] }
+        await loadPlans()
         await loadDay(selectedDate)
         await loadTodos()
         await loadAhead()
@@ -126,6 +126,11 @@ final class AppModel {
     }
 
     // MARK: loading
+
+    /// Gym plans can change on the server, so every refresh re-reads them; if that fails the last ones stay.
+    private func loadPlans() async {
+        if let fresh = try? await api?.gymPlans() { plans = fresh }
+    }
 
     func loadDay(_ date: String) async {
         guard let api else { return }
@@ -366,7 +371,8 @@ final class AppModel {
         }
         let touched = Set(ops.compactMap { $0.touchesSchedule ? $0.date : nil })
         for d in touched { await loadDay(d) }
-        if ops.contains(where: { !$0.touchesSchedule }) { await loadTodos() }
+        if ops.contains(where: \.touchesTodos) { await loadTodos() }
+        if ops.contains(where: \.touchesGymPlan) { await loadPlans() }
         await syncSystemSurfaces()
         if results.allSatisfy(\.ok) { Haptics.success() } else { Haptics.warn() }
         return results

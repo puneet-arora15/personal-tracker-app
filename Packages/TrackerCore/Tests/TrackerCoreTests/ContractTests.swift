@@ -140,6 +140,19 @@ final class ContractTests: XCTestCase {
         _ = try await api.badmintonDays(weekStart: DateKey.weekStart(of: day))
     }
 
+    func testGymPlanEditsRoundTrip() async throws {
+        guard try await api.capabilities()?.has("gym-ops") == true else { return }   // server predates gym plan edits
+        let before = try await api.gymPlans()
+        let r = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.updateExercise, gymKey: "Upper Push", exerciseId: "cp", weight: 38.75)]))
+        XCTAssertEqual(r.failures, [])
+        let changed = try await api.gymPlans()
+        XCTAssertEqual(changed["Upper Push"]?.exercises.first { $0.id == "cp" }?.weight, 38.75)
+        let undo = try await api.planApply(PlanApplyRequest(ops: try XCTUnwrap(r.undo)))
+        XCTAssertEqual(undo.failures, [])
+        let after = try await api.gymPlans()
+        XCTAssertEqual(after, before)
+    }
+
     func testWrongKeyIsRejectedWithTheServersMessage() async throws {
         let bad = try XCTUnwrap(TrackerAPI(baseURL: api.baseURL.absoluteString, apiKey: "wrong"))
         do { _ = try await bad.todos(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .server("Unauthorized", status: 401)) }
@@ -151,6 +164,8 @@ final class ContractTests: XCTestCase {
             XCTAssertNotNil(r.reply)   // the backend README has been actioned
         } catch APIError.notSupported {
             // today's server
+        } catch APIError.server(_, status: 503) {
+            // built, but this server has no ANTHROPIC_API_KEY (the documented answer)
         }
     }
 }
