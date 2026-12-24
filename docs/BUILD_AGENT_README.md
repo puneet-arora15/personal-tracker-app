@@ -2,26 +2,39 @@
 
 **You are running on the owner's own Linux machine.** Goal: build `Tracker.ipa` from branch `native-ios` with [xtool](https://xtool.sh), get it onto their iPhone if they want, and fix whatever stops it compiling.
 
-Read this whole file first. Two things need the human (see "Stop and ask"); everything else you do yourself.
+Read this whole file first. Two things need the human (the Xcode download and `xtool setup`, see §0); everything else you do yourself.
 
 ## Why you're needed
 
 The app was written on a machine with **no Xcode and no iOS SDK**. The logic package (`Packages/TrackerCore`) is compiled and tested (107 tests). The SwiftUI screens (`Sources/Tracker/Views/*`) and the Live Activity widget (`Sources/TrackerWidget`) were only **syntax-checked**, never type-checked against SwiftUI. **Expect a handful of compile errors on the first build.** Fixing them is the main job.
 
-## 0. Prerequisites — check, don't assume
+## 0. Set up xtool (one-off) — check each item, do what you can, ask for the rest
 
+Source of truth: <https://xtool.sh/documentation/xtooldocs/installation-linux>. If anything below disagrees with that page, the page wins.
+
+| # | Need | Check | Who |
+|---|---|---|---|
+| 1 | **Swift toolchain** (the guide currently says **6.4**; this package needs ≥ 6.0) | `swift --version` | you — install from <https://swift.org/install/linux> if missing |
+| 2 | **usbmuxd** (talks to the phone) | `usbmuxd --help` | you — `sudo apt-get install usbmuxd` (optional: `libimobiledevice-utils` for `ideviceinfo`) |
+| 3 | **xtool** | `xtool --help` | you — see below |
+| 4 | **Xcode.xip** (the iOS SDK source; guide says Xcode 27.1) | file exists | **the owner**: must download it in a browser from <https://developer.apple.com/download/all/?q=Xcode> (Apple ID login). You cannot `curl` it |
+| 5 | **`xtool setup`** (Apple login + SDK install) | `swift sdk list` shows `darwin` | **the owner**, in their own terminal (interactive) |
+
+Install xtool (item 3):
 ```bash
-swift --version          # need Swift 6.x
-xtool --version          # need xtool installed (extension support: current release)
-xtool sdk                # should report an installed Darwin/iOS SDK
+curl -fL "https://github.com/xtool-org/xtool/releases/latest/download/xtool-$(uname -m).AppImage" -o xtool
+chmod +x xtool && sudo mv xtool /usr/local/bin/
+xtool --help
 ```
 
-### Stop and ask the human if any of these is missing
-1. **xtool not installed** → install per <https://xtool.sh/documentation/xtooldocs/installation-linux>. Follow that page; don't improvise.
-2. **No iOS SDK** (`xtool sdk` says none) → the owner must download `Xcode.xip` from developer.apple.com (needs their Apple ID login in a browser; you cannot do this) and then you run `xtool sdk install <path-to-Xcode.xip>`.
-3. **Not signed in to Apple** → `xtool auth login` is interactive (Apple ID + 2FA code). Ask the owner to run it in their own terminal. Never ask them to paste their password into this chat.
+`xtool setup` (item 5) asks two things, so tell the owner what to choose:
+- **Login mode:** `1: Password` works with a free Apple ID (it uses private Apple APIs, so a throwaway Apple ID is a sensible precaution); `0: API Key` is only for the paid $99 programme. Then email + password + 2FA code.
+- **Path to Xcode.xip:** where they saved it. xtool unpacks it and installs a Swift SDK (several GB, takes a while).
 
-Do not work around these. Report exactly which one blocks you.
+### Stop and ask the owner if any of items 4–5 is missing
+You cannot do them: they need the owner's Apple ID, password and 2FA. Never ask the owner to paste a password or 2FA code into this chat; tell them to run `xtool setup` themselves and come back. Report exactly which item blocks you, and do nothing else until it is done. Don't try to work around a missing SDK.
+
+If the installed Swift/xtool is newer than what this repo was tested with (Swift 6.1.2 on Linux for `TrackerCore`), step 2 below tells you what to do if tests fail.
 
 ## 1. Get the code
 
