@@ -4,3 +4,7 @@ xtool/
 *.ipa
 .DS_Store
 Packages/*/.build/
+
+# Local tooling that must never be committed
+*.xip
+.bsp/
