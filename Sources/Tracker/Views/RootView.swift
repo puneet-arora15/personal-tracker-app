@@ -18,7 +18,7 @@ struct RootView: View {
                     MoreView().tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(Tab.more)
                 }
             } else {
-                NavigationStack { SignInView() }
+                SignInView()
             }
         }
         .onChange(of: model.deepLink) { _, link in

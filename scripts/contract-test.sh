@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TRACKER_DIR=$(cd "${TRACKER_DIR:-../personal-tracker}" && pwd)
-PORT=${PORT:-3790}; KEY=contract-key
+PORT=${PORT:-3790}
 FIREBASE_PORT=${FIREBASE_PORT:-3791}   # stand-in for Firebase, see mock-firebase.mjs
 APP_DIR=$PWD
 WORK=$(mktemp -d)
@@ -19,14 +19,15 @@ node scripts/mock-firebase.mjs "$FIREBASE_PORT" "$WORK" >"$WORK/firebase.log" 2>
 echo $! > "$WORK/firebase-pid"
 
 cd "$TRACKER_DIR"
-PORT=$PORT JWT_SECRET=s APP_PASSWORD=p TODO_API_KEY=$KEY NODE_ENV=test TEST_DATABASE_URL="file:$WORK/test.db" \
+KEY=$(TEST_DATABASE_URL="file:$WORK/test.db" node scripts/devices.js add contract)
+PORT=$PORT NODE_ENV=test TEST_DATABASE_URL="file:$WORK/test.db" \
   FIREBASE_PROJECT_ID=contract FIREBASE_API_KEY=contract-web-key FIREBASE_OWNER_UID=owner FIREBASE_CERTS_URL="http://localhost:$FIREBASE_PORT/certs" \
   node server/index.js >"$WORK/server.log" 2>&1 &
 echo $! > "$WORK/pid"
 cd "$APP_DIR"
 ready=""
 for _ in $(seq 75); do
-  if curl -s "localhost:$PORT/api/auth/check" >/dev/null; then ready=1; break; fi
+  if curl -s "localhost:$PORT/api/health" >/dev/null; then ready=1; break; fi
   sleep 0.2
 done
 [ -n "$ready" ] || { echo "backend did not start:"; cat "$WORK/server.log"; exit 1; }

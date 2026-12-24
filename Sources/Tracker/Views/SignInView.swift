@@ -2,67 +2,127 @@ import SwiftUI
 import TrackerCore
 import UIKit
 
-/// Email and password sign-in. The first screen when there is no key, and under More while the app still
-/// uses the older shared key.
+/// Email and password sign-in: the first screen until this phone has its own key.
 struct SignInView: View {
+    private enum Field { case email, password }
+
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var url = ""
+    @FocusState private var focus: Field?
     @State private var email = ""
     @State private var password = ""
-    @State private var key = ""
-    @State private var useKey = false
+    @State private var showPassword = false
     @State private var busy = false
     @State private var message: String?
 
+    private var canSubmit: Bool { !busy && !email.isEmpty && !password.isEmpty }
+
     var body: some View {
-        Form {
-            Section {
-                if useKey {
-                    SecureField("API key", text: $key)
-                } else {
-                    TextField("Email", text: $email).textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Password", text: $password).textContentType(.password)
+        ScrollView {
+            VStack(spacing: 28) {
+                header
+                VStack(spacing: 14) {
+                    emailField
+                    passwordField
+                    if let text = message ?? model.signInNotice {
+                        Text(text).font(.footnote).foregroundStyle(Theme.amber).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    signInButton
+                    Button("Forgot password?") { Task { await reset() } }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(email.isEmpty ? Theme.dim : Theme.accent)
+                        .disabled(busy || email.isEmpty)
+                        .padding(.top, 4)
                 }
-                TextField("https://tracker.example.com", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            } footer: {
-                if let text = message ?? model.signInNotice { Text(text).foregroundStyle(Theme.amber) }
+                .card(padding: 20)
             }
-
-            Section {
-                Button { Task { await submit() } } label: {
-                    HStack { Text(useKey ? "Connect" : "Sign in").fontWeight(.bold); if busy { Spacer(); ProgressView() } }
-                }
-                .disabled(busy || url.isEmpty || (useKey ? key.isEmpty : email.isEmpty || password.isEmpty))
-                if !useKey {
-                    Button("Forgot password?") { Task { await reset() } }.disabled(busy || email.isEmpty)
-                }
-            }
-
-            Section {
-                Button(useKey ? "Sign in with email instead" : "Use an API key instead") { useKey.toggle(); message = nil }
-            }
+            .frame(maxWidth: 440)
+            .padding(.horizontal, 20)
+            .padding(.top, 72)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
-        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .screenBackground()
-        .navigationTitle("Sign in")
-        .onAppear { if url.isEmpty { url = model.baseURL } }
-        .errorBanner()
+    }
+
+    private var header: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 34, weight: .heavy))
+                .foregroundStyle(.black)
+                .frame(width: 76, height: 76)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+            Text("Tracker").font(.system(size: 32, weight: .bold, design: .rounded))
+            Text("Sign in to pick up your day").font(.subheadline).foregroundStyle(Theme.dim)
+        }
+    }
+
+    private var emailField: some View {
+        field("envelope", .email) {
+            TextField("Email", text: $email)
+                .textContentType(.username)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.next)
+                .focused($focus, equals: .email)
+                .onSubmit { focus = .password }
+        }
+    }
+
+    private var passwordField: some View {
+        field("lock", .password) {
+            Group {
+                if showPassword { TextField("Password", text: $password) } else { SecureField("Password", text: $password) }
+            }
+            .textContentType(.password)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.go)
+            .focused($focus, equals: .password)
+            .onSubmit { if canSubmit { Task { await submit() } } }
+            Button { showPassword.toggle() } label: { Image(systemName: showPassword ? "eye.slash" : "eye").foregroundStyle(Theme.dim) }
+                .accessibilityLabel(showPassword ? "Hide password" : "Show password")
+        }
+    }
+
+    private var signInButton: some View {
+        Button { Task { await submit() } } label: {
+            ZStack {
+                if busy { ProgressView().tint(.black) } else { Text("Sign in").font(.headline) }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .foregroundStyle(.black)
+            .background(Theme.accent.opacity(canSubmit || busy ? 1 : 0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSubmit)
+    }
+
+    /// An icon and an input in a rounded box that lights up while it has the keyboard.
+    private func field<Content: View>(_ icon: String, _ id: Field, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(focus == id ? Theme.accent : Theme.dim).frame(width: 22)
+            content()
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 52)
+        .background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(focus == id ? Theme.accent : Theme.line, lineWidth: 1))
     }
 
     private func submit() async {
+        focus = nil
         busy = true
         message = nil
-        if useKey {
-            await model.saveConnection(url: url, key: key)
-        } else {
-            do {
-                try await model.signIn(url: url, email: email, password: password)
-                password = ""
-                dismiss()   // back to More; does nothing on the first screen
-            } catch {
-                message = error.localizedDescription
-            }
+        do {
+            try await model.signIn(email: email, password: password)
+            password = ""
+        } catch {
+            message = error.localizedDescription
         }
         busy = false
     }
@@ -70,7 +130,7 @@ struct SignInView: View {
     private func reset() async {
         busy = true
         do {
-            try await SignInFlow(server: url).sendPasswordReset(email: email)
+            try await SignInFlow(server: AppModel.server).sendPasswordReset(email: email)
             message = "If that account exists, a reset email is on its way."
         } catch {
             message = error.localizedDescription
