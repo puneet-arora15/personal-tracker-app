@@ -15,6 +15,9 @@ Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo 
 - Reps are whole 0–99, weight ≤ 99.99 (`InputRules`); the server rejects more.
 - `docs/schedule-editor-vectors.json` is generated: `EXPORT_VECTORS=1 swift test --filter VectorTests`. The backend must match it; a test fails when it is stale.
 
+## xtool workaround (do not remove)
+`Package.swift` adds `-u _main` to the `TrackerWidget` linker settings because xtool's `-e _NSExtensionMain` otherwise lets the linker strip the whole widget (xtool-org/xtool#313) → blank Dynamic Island. Diagnose Live Activity reports the extension's binary size to catch a regression.
+
 ## Verifying changes (no Xcode here)
 1. `cd Packages/TrackerCore && swift test`
 2. `scripts/contract-test.sh` — runs against the real backend on a temp DB

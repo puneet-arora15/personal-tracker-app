@@ -83,6 +83,10 @@ final class LiveActivityService {
             out.append("   extension id: \(bundle.bundleIdentifier ?? "?")")
             out.append("   extension point: \(point.map { "\($0)" } ?? "MISSING  ← needs com.apple.widgetkit-extension")")
             out.append("   executable present: \(exeOK)   id starts with app id: \((bundle.bundleIdentifier ?? "").hasPrefix(Bundle.main.bundleIdentifier ?? "?"))")
+            // xtool bug #313: an extension linked without the workaround in Package.swift is ~49 KB and EMPTY
+            // (a real one is 400 KB+). The island then shows a blank pill.
+            let size = (bundle.executableURL.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int }) ?? 0
+            out.append("   executable size: \(size / 1024) KB\(size < 150_000 ? "  ← EMPTY: widget code was stripped (see xtool#313 note in Package.swift)" : "")")
         }
         let auth = ActivityAuthorizationInfo()
         out.append("3. iOS allows Live Activities for this app: \(auth.areActivitiesEnabled)")

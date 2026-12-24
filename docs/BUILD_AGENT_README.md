@@ -65,6 +65,14 @@ ls xtool/                  # the .ipa / .app land here
 ```
 `xtool dev build --help` shows the exact flags for the installed version; trust it over this file. The `.ipa` from `build` is **not signed for the phone** — signing happens when you install (step 6).
 
+## Known xtool issue — do not remove this workaround
+
+xtool (≤ 2.0.0-beta.5 at the time of writing) links every app extension with `-e _NSExtensionMain`, so nothing references the widget's `@main` and the linker **strips all of it**: the `.appex` builds, signs and installs fine but is ~49 KB and empty, so the Dynamic Island shows a blank pill. Upstream: <https://github.com/xtool-org/xtool/issues/313> (open).
+
+`Package.swift` works around it with `linkerSettings: [.unsafeFlags(["-Xlinker", "-u", "-Xlinker", "_main"])]` on the `TrackerWidget` target. Keep xtool's entry point and *add* this flag: replacing the entry point instead reportedly crashes in Apple's ExtensionFoundation on iOS 27.
+
+Check after any build/xtool upgrade: **Settings → Dynamic Island → Diagnose Live Activity** prints `executable size`; under ~150 KB it flags `EMPTY`. If upstream fixes #313 you may remove the flag, but re-test the island on a real phone first.
+
 ## 5. Fix compile errors (the main task)
 
 Loop: build → read the first error → fix → rebuild, until it builds clean. Rules:
