@@ -4,7 +4,6 @@ import TrackerCore
 import UIKit
 
 struct DeepLink: Equatable { var date: String; var blockID: String? }
-struct RestState: Equatable { var end: Date; var label: String }
 
 enum Haptics {
     static func tick() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
@@ -70,6 +69,7 @@ final class AppModel {
         started = true
         loadSettings()
         NotificationService.shared.setUp()
+        await syncLiveActivity()   // clears one left over from an earlier run
         rebuildAPI()
         await refreshAll()
         startTicker()
@@ -139,6 +139,7 @@ final class AppModel {
     /// Called whenever the app becomes active.
     func didBecomeActive() async {
         guard started else { return }
+        await syncLiveActivity()   // a rest that ended while the app was suspended goes before the network calls
         if selectedDate < today && !days.keys.contains(selectedDate) { selectedDate = today }
         await refreshAll()
         startTicker()
@@ -325,10 +326,10 @@ final class AppModel {
         do { try await api?.saveNote(date: date, exercise: exercise, note: note) } catch { report(error) }
     }
 
-    // MARK: rest timer (shown in the Dynamic Island too)
+    // MARK: rest timer (the app's only Live Activity)
 
     func startRest(label: String, seconds: Int = 90) {
-        let r = RestState(end: Date().addingTimeInterval(Double(seconds)), label: label)
+        let r = RestState(label: label, start: Date(), seconds: seconds)
         rest = r
         restTask?.cancel()
         restTask = Task { [weak self] in
@@ -336,12 +337,13 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             self?.rest = nil
             Haptics.warn()
-            await self?.syncSystemSurfaces()
+            await self?.syncLiveActivity()
         }
-        Task { await syncSystemSurfaces() }
+        // Straight away: iOS only lets the app start an activity while it is on screen.
+        Task { await syncLiveActivity() }
     }
 
-    func stopRest() { restTask?.cancel(); rest = nil; scheduleSync() }
+    func stopRest() { restTask?.cancel(); rest = nil; Task { await syncLiveActivity() } }
 
     // MARK: weight
 
@@ -432,16 +434,13 @@ final class AppModel {
             await NotificationService.shared.replaceAll(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings))
         }
 
-        guard liveActivityEnabled else { await LiveActivityService.shared.end(); return }
+        await syncLiveActivity()
+    }
 
-        // What's on now (nil while asleep, or if today isn't loaded yet).
-        var state = plan(for: today).flatMap { LiveActivityPlanner.state(plan: $0, progress: progress(for: today), now: now) }
-        // A running gym rest always wins — even outside a scheduled block — so the island shows it.
-        if let r = rest, r.end > now {
-            if var s = state { s.restEnd = r.end; s.restLabel = r.label; state = s }
-            else { state = LiveActivityPlanner.rest(label: r.label, until: r.end, now: now, progress: progress(for: today)) }
-        }
-        await LiveActivityService.shared.sync(state, dayLabel: DateKey.dayNames[DateKey.dow(today, calendar: calendar)])
+    /// The Live Activity is only ever the gym rest timer; schedule blocks are notifications.
+    private func syncLiveActivity() async {
+        let running = rest.flatMap { $0.isOver(at: Date()) ? nil : $0 }
+        await LiveActivityService.shared.sync(liveActivityEnabled ? running : nil)
     }
 
     // MARK: errors

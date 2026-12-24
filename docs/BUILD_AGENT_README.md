@@ -100,7 +100,7 @@ Ask the owner (don't fetch secrets yourself) to open the app and:
 2. check **Today** shows the day with a "Now" card and a live countdown;
 3. tick an item; open a gym block and confirm a set (rest timer should run);
 4. **More → Settings →** allow notifications → "Send a test notification";
-5. Settings → Dynamic Island → toggle on → "Refresh now": the Live Activity should appear in the Dynamic Island / Lock Screen;
+5. Settings → Dynamic Island → toggle on → "Test: 20 s rest timer", then lock the phone: the countdown should appear in the Dynamic Island / Lock Screen;
 6. **Plan** tab: expect a note that planning chat isn't enabled on the server yet (the backend work is separate — `docs/BACKEND_AGENT_README.md`), and that messages become tasks.
 
 Capture anything odd (screenshots, `xtool` output, Console logs) and report it.

@@ -78,7 +78,7 @@ public struct Block: Codable, Hashable, Identifiable, Sendable {
     public var start: TimeOfDay { TimeOfDay(time) ?? TimeOfDay(minutes: 0) }
     public var explicitEnd: TimeOfDay? { endTime.flatMap(TimeOfDay.init) }
     public var actionableItems: [Item] { items.filter { !$0.isReadonly } }
-    /// The closing "Sleep" block starts at 24:00; it is part of the day's list but never "now" or notified.
+    /// The closing "Sleep" block starts at 24:00; it is part of the day's list but never "now".
     public var isMidnightClose: Bool { start.minutes >= 1440 }
     /// A block that belongs on the live timeline (not the sleep bookends).
     public var isScheduled: Bool { !isBookend && !isMidnightClose }

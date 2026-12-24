@@ -127,16 +127,16 @@ struct SettingsView: View {
                     }
                     Toggle("Heads-up before each block", isOn: $notif.blockStarts)
                     Stepper("Lead time: \(notif.leadMinutes == 0 ? "at the start" : "\(notif.leadMinutes) min")", value: $notif.leadMinutes, in: 0...30, step: 5)
-                    Toggle("Include blocks with nothing to tick", isOn: $notif.includeEmptyBlocks)
+                    Toggle("Include short blocks with nothing to tick", isOn: $notif.includeEmptyBlocks)
                     Toggle("Evening check-in", isOn: $notif.endOfDay)
                     if notif.endOfDay { DatePicker("Check-in time", selection: $reviewTime, displayedComponents: .hourAndMinute) }
                     Button("Send a test notification") { Task { _ = await NotificationService.shared.requestPermission(); await NotificationService.shared.scheduleTest() } }
                 } header: { Text("Notifications") } footer: {
-                    Text("Planned on this phone from your schedule, so they work without a server push. They refresh whenever you open the app or tick something.")
+                    Text("Work, sleep and other long blocks always notify. Planned on this phone from your schedule, so they work without a server push. They refresh whenever you open the app or tick something.")
                 }
 
                 Section {
-                    Toggle("Live Activity (Dynamic Island)", isOn: Binding(get: { model.liveActivityEnabled }, set: { model.setLiveActivity($0) }))
+                    Toggle("Rest timer in the Dynamic Island", isOn: Binding(get: { model.liveActivityEnabled }, set: { model.setLiveActivity($0) }))
                     LabeledContent("iOS permission") { Text(ActivityAuthorizationInfo().areActivitiesEnabled ? "On" : "Off").foregroundStyle(ActivityAuthorizationInfo().areActivitiesEnabled ? Theme.green : Theme.amber) }
                     if let e = LiveActivityService.shared.lastError { Text(e).font(.caption).foregroundStyle(Theme.red).textSelection(.enabled) }
                     LabeledContent("Activity now") { Text(LiveActivityService.shared.lastSummary).lineLimit(1) }
@@ -149,7 +149,7 @@ struct SettingsView: View {
                     }
                     Button("Stop Live Activity", role: .destructive) { Task { await LiveActivityService.shared.end() } }
                 } header: { Text("Dynamic Island") } footer: {
-                    Text("To see it, start the test timer and then go to the Home Screen or lock the phone — iOS doesn't show an app's own activity in the island while you're inside that app. Shows what's on now with a live countdown. Starts when you open the app; it updates whenever the app gets to run (opening it, ticking items, the gym rest timer, notification buttons).")
+                    Text("To see it, start the test timer and then go to the Home Screen or lock the phone — iOS doesn't show an app's own activity in the island while you're inside that app. Only the rest between gym sets shows here. When a rest ends with the phone locked it says the rest is over, and goes away when you open the app.")
                 }
 
                 Section("About") {
