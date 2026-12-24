@@ -97,8 +97,8 @@ struct TasksView: View {
     }
 
     @ViewBuilder private func sectionButtons(_ s: TodoSection) -> some View {
-        Button { editing = .new(sectionId: s.id) } label: { Image(systemName: "plus").frame(width: 40, height: 40).contentShape(Rectangle()) }
-            .buttonStyle(.plain)
+        Button { editing = .new(sectionId: s.id) } label: { Image(systemName: "plus").frame(width: 40, height: 40) }
+            .buttonStyle(PressableStyle())
             .foregroundStyle(Theme.accent)
             .accessibilityLabel("Add task to \(s.name)")
         Menu {
