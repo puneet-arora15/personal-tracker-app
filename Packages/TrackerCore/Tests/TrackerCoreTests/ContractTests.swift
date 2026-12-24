@@ -153,6 +153,19 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 
+    func testWeeklyChangeReachesComingDays() async throws {
+        guard try await api.capabilities()?.has("week-ops") == true else { return }   // server predates weekly changes
+        let all = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], ahead = DateKey.adding(days: 9, to: DateKey.string(from: Date()))
+        let r = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.addWeekly, time: "15:05", endTime: "15:25", title: "Weekly walk", days: all)]))
+        XCTAssertEqual(r.failures, [])
+        let changed = try await api.schedule(date: ahead)
+        XCTAssertTrue(changed.contains { $0.title == "Weekly walk" })
+        let reset = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.resetWeekly, days: all)]))
+        XCTAssertEqual(reset.failures, [])
+        let after = try await api.schedule(date: ahead)
+        XCTAssertFalse(after.contains { $0.title == "Weekly walk" })
+    }
+
     func testWrongKeyIsRejectedWithTheServersMessage() async throws {
         let bad = try XCTUnwrap(TrackerAPI(baseURL: api.baseURL.absoluteString, apiKey: "wrong"))
         do { _ = try await bad.todos(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .server("Unauthorized", status: 401)) }

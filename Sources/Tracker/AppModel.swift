@@ -91,10 +91,11 @@ final class AppModel {
         guard let api else { return }
         capabilities = (try? await api.capabilities()) ?? nil
         rebuildAPI()
-        await loadPlans()
+        if plans.isEmpty { plans = (try? await self.api!.gymPlans()) ?? [:] }
         await loadDay(selectedDate)
         await loadTodos()
         await loadAhead()
+        await loadPlans()
         await askForNotificationsOnce()
         await syncSystemSurfaces()
     }
@@ -369,7 +370,8 @@ final class AppModel {
         } else {
             results = await PlanApplier(api: api).apply(ops)
         }
-        let touched = Set(ops.compactMap { $0.touchesSchedule ? $0.date : nil })
+        var touched = Set(ops.compactMap { $0.touchesSchedule ? $0.date : nil })
+        if ops.contains(where: \.touchesWeek) { touched.formUnion(days.keys.filter { $0 >= today }) }
         for d in touched { await loadDay(d) }
         if ops.contains(where: \.touchesTodos) { await loadTodos() }
         if ops.contains(where: \.touchesGymPlan) { await loadPlans() }

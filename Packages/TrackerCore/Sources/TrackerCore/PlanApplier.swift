@@ -41,8 +41,8 @@ public struct PlanApplier: Sendable {
         case .deleteTodo:
             guard let id = op.todoId else { throw ScheduleError.missing("todoId") }
             try await api.deleteTodo(id: id)
-        case .addExercise, .updateExercise, .removeExercise:
-            throw APIError.notSupported   // only the server's /plan/apply can edit gym plans
+        case .addExercise, .updateExercise, .removeExercise, .addWeekly, .updateWeekly, .removeWeekly, .resetWeekly:
+            throw APIError.notSupported   // only the server's /plan/apply can do these
         }
     }
 

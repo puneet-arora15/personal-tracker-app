@@ -29,7 +29,7 @@ public struct URLSessionTransport: Transport {
     public init() {}
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var req = request
-        req.timeoutInterval = 30
+        req.timeoutInterval = request.url?.path.hasSuffix("/plan/chat") == true ? 95 : 30   // Claude can take a while to answer
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw APIError.unexpectedResponse }

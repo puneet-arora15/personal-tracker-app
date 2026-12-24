@@ -42,10 +42,19 @@ final class PlanOpTests: XCTestCase {
         XCTAssertNil(sent["position"])
     }
 
+    func testWeeklyOpsDecodeAndAreKeptApart() throws {
+        let r = try decode(PlanChatResponse.self, #"{"reply":"ok","ops":[{"op":"update_weekly_block","days":["tue","thu"],"blockKey":"gym","time":"17:00"},{"op":"add_weekly_block","days":["mon"],"time":"15:00","title":"Walk"},{"op":"remove_weekly_block","days":["mon"],"blockKey":"lunch"},{"op":"reset_weekly_days","days":["sun"]}]}"#)
+        XCTAssertEqual(r.ops.map(\.op), [.updateWeekly, .addWeekly, .removeWeekly, .resetWeekly])
+        XCTAssertTrue(r.ops.allSatisfy { $0.touchesWeek && !$0.touchesSchedule && !$0.touchesTodos && !$0.touchesGymPlan })
+        XCTAssertEqual(r.ops[0].describe(), "Every Tue, Thu: change gym")
+        let a = try decode(PlanApplyResponse.self, #"{"results":[{"index":0,"ok":true,"note":"Not changed on 2026-12-29"}]}"#)
+        XCTAssertEqual(a.results[0].note, "Not changed on 2026-12-29")
+    }
+
     func testChatRequestSaysWhichOpsTheAppCanRead() throws {
         let data = try JSONEncoder().encode(PlanChatRequest(message: "x", date: "d", today: "d", timezone: "UTC"))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops"])
+        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops", "week-ops"])
     }
 
     func testMissingOpsAndReplyDecodeAsEmpty() throws {
