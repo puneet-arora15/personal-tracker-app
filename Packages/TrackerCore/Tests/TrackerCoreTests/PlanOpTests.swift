@@ -81,6 +81,14 @@ final class PlanOpTests: XCTestCase {
         XCTAssertEqual(r.undo?.count, 1)
     }
 
+    func testAFailedRequestFailsEveryOpAndSaysWhenItMayHaveBeenSaved() {
+        let ops = [PlanOp(.addTodo, title: "a"), PlanOp(.addTodo, title: "b")]
+        let refused = OpResult.allFailed(ops, APIError.server("at most 30 ops per request", status: 400))
+        XCTAssertEqual(refused, [0, 1].map { OpResult(index: $0, ok: false, error: "at most 30 ops per request") })
+        let noAnswer = OpResult.allFailed(ops, APIError.timeout)
+        XCTAssertEqual(noAnswer[1].error, "The server did not respond. Check whether this was saved before you try again.")
+    }
+
     func testDescribeUsesTheServerSummaryOrBuildsOne() throws {
         let blocks = try fixtureBlocks(), gym = blocks.first { $0.isGym }!
         XCTAssertEqual(PlanOp(.deleteBlock, summary: "Drop lunch").describe(), "Drop lunch")

@@ -134,7 +134,7 @@ struct PlanChatView: View {
                 }
             }
             if !model.supportsPlanChat {
-                Label("Your server doesn't have planning chat yet — messages become tasks for now. See docs/BACKEND_AGENT_README.md.", systemImage: "info.circle")
+                Label("Planning chat isn't set up on the server.", systemImage: "info.circle")
                     .font(.footnote).foregroundStyle(Theme.amber)
             }
         }
@@ -207,20 +207,6 @@ struct PlanChatView: View {
         do {
             let r = try await model.askPlanner(text, date: planDate.isEmpty ? model.today : planDate, history: history)
             messages.append(ChatMessage(role: .assistant, text: r.reply, ops: r.ops, proposalId: r.proposalId))
-        } catch APIError.notSupported {
-            await fallbackToTasks(text)
-        } catch {
-            messages.append(ChatMessage(role: .notice, text: error.localizedDescription))
-        }
-    }
-
-    /// The server has no planning endpoint yet: keep the old behaviour and turn the message into to-dos.
-    private func fallbackToTasks(_ text: String) async {
-        do {
-            let titles = try await model.api?.chatToTodos(text) ?? []
-            await model.loadTodos()
-            let list = titles.isEmpty ? "I couldn't find a task in that." : "Added to your tasks:\n" + titles.map { "• \($0)" }.joined(separator: "\n")
-            messages.append(ChatMessage(role: .assistant, text: list + "\n\n(Schedule changes need the planning endpoint — see docs/BACKEND_AGENT_README.md.)"))
         } catch {
             messages.append(ChatMessage(role: .notice, text: error.localizedDescription))
         }

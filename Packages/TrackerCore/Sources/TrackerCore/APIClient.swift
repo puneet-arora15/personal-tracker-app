@@ -8,7 +8,6 @@ public enum APIError: Error, LocalizedError, Equatable {
     case unreachable
     case timeout
     case unexpectedResponse
-    case notSupported
 
     /// The server no longer accepts the key.
     public var isUnauthorized: Bool {
@@ -22,7 +21,6 @@ public enum APIError: Error, LocalizedError, Equatable {
         case .unreachable: return "Cannot reach the server"
         case .timeout: return "The server did not respond"
         case .unexpectedResponse: return "Unexpected response from the server"
-        case .notSupported: return "The server doesn't support this yet"
         }
     }
 }
@@ -55,8 +53,6 @@ public struct TrackerAPI: Sendable {
     public let baseURL: URL
     public let apiKey: String
     let transport: Transport
-    /// Set from `/api/capabilities` ("block-end-times"). Today's server stores unknown fields and fails, so it is off by default.
-    public var sendsEndTime = false
 
     public init?(baseURL: String, apiKey: String, transport: Transport = URLSessionTransport()) {
         var s = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,8 +85,6 @@ public struct TrackerAPI: Sendable {
         let (data, http) = try await transport.send(req)
         if http.statusCode >= 400 {
             let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-            // Express answers an unknown route with an HTML 404 (no JSON error), which means "endpoint not built yet".
-            if http.statusCode == 404, message == nil, path.hasPrefix("/plan") || path == "/capabilities" { throw APIError.notSupported }
             throw APIError.server(message ?? "Server error (HTTP \(http.statusCode))", status: http.statusCode)
         }
         return data
@@ -236,55 +230,14 @@ public struct TrackerAPI: Sendable {
     /// The section's to-dos stay, without a section.
     public func deleteTodoSection(id: Int) async throws { try await send("DELETE", "/todo-sections/\(id)") }
 
-    /// The original chat: turns a message into new to-dos. Returns their titles.
-    public func chatToTodos(_ message: String) async throws -> [String] {
-        struct R: Decodable { struct T: Decodable { var title: String }; var todos: [T] }
-        return try await call(R.self, "POST", "/chat", body: ["message": message]).todos.map(\.title)
-    }
-
-    // MARK: Schedule editing (existing server endpoints)
-
-    static func blockBody(_ w: BlockWrite, sendEndTime: Bool) -> [String: Any] {
-        var b: [String: Any] = [:]
-        if let v = w.time { b["startTime"] = v }
-        if sendEndTime, let v = w.endTime { b["endTime"] = v }
-        if let v = w.label { b["label"] = v }
-        if let v = w.title { b["title"] = v }
-        if let v = w.emoji { b["emoji"] = v }
-        if let v = w.note { b["note"] = v }
-        if let v = w.items { b["items"] = object(v) }
-        if let v = w.tags { b["tags"] = object(v) }
-        return b
-    }
-
-    public func createBlock(date: String, _ w: BlockWrite) async throws -> Block {
-        var body = TrackerAPI.blockBody(w, sendEndTime: sendsEndTime)
-        body["date"] = date
-        return try await call(Block.self, "POST", "/schedule", body: body)
-    }
-
-    public func updateBlock(id: Int, _ w: BlockWrite) async throws { try await send("PUT", "/schedule/\(id)", body: TrackerAPI.blockBody(w, sendEndTime: sendsEndTime)) }
-    public func deleteBlock(id: Int) async throws { try await send("DELETE", "/schedule/\(id)") }
-
-    /// Positions are spaced by 10 so the server can insert between them.
-    public func reorder(ids: [Int]) async throws {
-        let order = ids.enumerated().map { ["id": $0.element, "position": ($0.offset + 1) * 10] }
-        try await send("PATCH", "/schedule/reorder", body: ["order": order])
-    }
-
-    public func regenerate(date: String) async throws -> [Block] { try await call([Block].self, "POST", "/schedule/regenerate", body: ["date": date]) }
-
-    // MARK: Planning (new endpoints — see docs/BACKEND_AGENT_README.md)
+    // MARK: Planning and schedule changes
 
     public struct Capabilities: Decodable, Sendable {
         public var features: [String]
         public func has(_ f: String) -> Bool { features.contains(f) }
     }
 
-    /// Nil when the server predates `/api/capabilities`.
-    public func capabilities() async throws -> Capabilities? {
-        do { return try await call(Capabilities.self, "GET", "/capabilities") } catch APIError.notSupported { return nil }
-    }
+    public func capabilities() async throws -> Capabilities { try await call(Capabilities.self, "GET", "/capabilities") }
 
     public func planChat(_ request: PlanChatRequest) async throws -> PlanChatResponse {
         try await call(PlanChatResponse.self, "POST", "/plan/chat", body: TrackerAPI.object(request))
