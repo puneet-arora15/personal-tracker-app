@@ -16,25 +16,45 @@ final class LiveActivityService {
     var isRunning: Bool { activity != nil || !Activity<TrackerActivityAttributes>.activities.isEmpty }
     var lastSummary: String { last.map { $0.isResting ? "rest · \($0.restLabel ?? "")" : $0.title } ?? "none" }
 
-    /// Shows [state], or ends the activity when it is nil.
+    /// Activities iOS still considers ours. "Alive" means *anything except* ended/dismissed: matching only
+    /// `.active`/`.stale` made any other state look dead, so the app kept starting new activities until it
+    /// hit the limit of 5 (`targetMaximumExceeded`) and could start none.
+    private var live: [Activity<TrackerActivityAttributes>] {
+        Activity<TrackerActivityAttributes>.activities.filter { $0.activityState != .ended && $0.activityState != .dismissed }
+    }
+
+    /// Shows [state], or ends the activity when it is nil. There is only ever one activity.
     func sync(_ state: LiveActivityState?, dayLabel: String) async {
         guard isAvailable else { return }
-        if activity == nil { activity = Activity<TrackerActivityAttributes>.activities.first }
         guard let state else { await end(); return }
-        if state == last, activity != nil { return }
+
+        // The system's list is the truth (it survives relaunches). Keep one, end any extras.
+        let alive = live
+        for extra in alive.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
 
         let content = ActivityContent(state: state, staleDate: state.staleDate(now: Date()))
-        if let activity, activity.activityState == .active || activity.activityState == .stale {
-            await activity.update(content)
-            last = state
+        if let existing = alive.first {
+            activity = existing
+            if state != last { await existing.update(content); last = state }
             return
         }
+        await start(state, dayLabel: dayLabel, content: content, retry: true)
+    }
+
+    private func start(_ state: LiveActivityState, dayLabel: String, content: ActivityContent<LiveActivityState>, retry: Bool) async {
         do {
             activity = try Activity.request(attributes: TrackerActivityAttributes(dayLabel: dayLabel), content: content, pushType: nil)
             last = state
             lastError = nil
         } catch {
-            lastError = Self.describe(error)   // e.g. requested while the app is in the background
+            let text = Self.describe(error)
+            // Leftovers from an earlier run filled all the slots: clear them and try once more.
+            if retry, text.contains("targetMaximumExceeded") || text.contains("globalMaximumExceeded") {
+                await end()
+                await start(state, dayLabel: dayLabel, content: content, retry: false)
+                return
+            }
+            lastError = text   // e.g. requested while the app is in the background
         }
     }
 
@@ -58,7 +78,9 @@ final class LiveActivityService {
         let auth = ActivityAuthorizationInfo()
         out.append("3. iOS allows Live Activities for this app: \(auth.areActivitiesEnabled)")
         out.append("   (if false: iOS Settings → Tracker → Live Activities)")
-        out.append("4. Activities already running: \(Activity<TrackerActivityAttributes>.activities.count)")
+        let leftovers = Activity<TrackerActivityAttributes>.activities.count
+        out.append("4. Activities already running: \(leftovers)\(leftovers >= 5 ? "  ← at the limit of 5; this is what blocks new ones" : "")")
+        if leftovers > 0 { await end(); out.append("   cleared \(leftovers) leftover activit\(leftovers == 1 ? "y" : "ies") so the test can start") }
 
         let now = Date()
         let state = LiveActivityPlanner.rest(label: "Diagnostics", until: now.addingTimeInterval(30), now: now)
