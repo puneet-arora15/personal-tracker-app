@@ -12,12 +12,8 @@ struct MoreView: View {
             List {
                 NavigationLink { LogView() } label: { Label("Activity log", systemImage: "list.bullet.rectangle") }
                 NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") }
-                if model.signedIn {
-                    NavigationLink { DevicesView() } label: { Label("Devices", systemImage: "iphone") }
-                    Button { Task { await model.signOut() } } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
-                } else {
-                    NavigationLink { SignInView() } label: { Label("Sign in", systemImage: "person.crop.circle") }
-                }
+                NavigationLink { DevicesView() } label: { Label("Devices", systemImage: "iphone") }
+                Button { Task { await model.signOut() } } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
             }
             .scrollContentBackground(.hidden)
             .screenBackground()
@@ -98,26 +94,14 @@ struct LogView: View {
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var url = ""
-    @State private var key = ""
     @State private var notif = NotificationSettings()
     @State private var reviewTime = Date()
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
-    @State private var connecting = false
     @State private var report = ""
 
     var body: some View {
         Form {
             Section("Server") {
-                if model.signedIn {
-                    LabeledContent("Account") { Text("Signed in").foregroundStyle(Theme.green) }
-                } else {
-                    TextField("https://tracker.example.com", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("API key", text: $key)
-                    Button { Task { connecting = true; await model.saveConnection(url: url, key: key); connecting = false } } label: {
-                        HStack { Text("Save & connect"); if connecting { Spacer(); ProgressView() } }
-                    }
-                }
                 capability("Planning chat", model.supportsPlanChat)
                 capability("Apply changes on the server", model.supportsPlanApply)
                 capability("Block end times", model.capabilities?.has("block-end-times") ?? false)
@@ -159,14 +143,14 @@ struct SettingsView: View {
 
             Section("About") {
                 LabeledContent("Today") { Text(model.today) }
-                LabeledContent("Server") { Text(model.baseURL).lineLimit(1).truncationMode(.middle) }
+                LabeledContent("Server") { Text(AppModel.server).lineLimit(1).truncationMode(.middle) }
             }
         }
         .scrollContentBackground(.hidden)
         .screenBackground()
         .navigationTitle("Settings")
         .task {
-            url = model.baseURL; key = model.apiKey; notif = model.notificationSettings
+            notif = model.notificationSettings
             reviewTime = TimeOfDay(minutes: notif.endOfDayMinutes).asDate(on: model.today)
             authStatus = await NotificationService.shared.authorizationStatus()
         }

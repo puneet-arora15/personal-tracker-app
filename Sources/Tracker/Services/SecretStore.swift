@@ -1,52 +1,38 @@
 import Foundation
 import Security
 
-/// Key storage. The shared API key uses the Keychain, falling back to UserDefaults if the Keychain refuses (it can
-/// on some sideloaded builds) so it is never silently lost. The key from signing in is never put in UserDefaults:
-/// losing it only means signing in again.
+/// Keeps this phone's sign-in key in the Keychain and nowhere else: losing it only means signing in again.
 enum SecretStore {
-    private static let service = "app.tracker"
-    static let sharedKey = "apiKey"
-    static let phoneKey = "phoneKey"
+    private static let phoneKey = "phoneKey"
 
     private static func query(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.tracker", kSecAttrAccount as String: account]
     }
 
-    static func read(_ account: String) -> String? {
-        var q = query(account)
+    static func readPhoneKey() -> String? {
+        var q = query(phoneKey)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        if SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data, let s = String(data: data, encoding: .utf8) {
-            return s
-        }
-        return UserDefaults.standard.string(forKey: "fallback.\(account)")
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
-    static func write(_ value: String, account: String) {
-        SecItemDelete(query(account) as CFDictionary)
-        var add = query(account)
-        add[kSecValueData as String] = Data(value.utf8)
-        if SecItemAdd(add as CFDictionary, nil) == errSecSuccess {
-            UserDefaults.standard.removeObject(forKey: "fallback.\(account)")
-        } else {
-            UserDefaults.standard.set(value, forKey: "fallback.\(account)")
-        }
-    }
-
-    /// Keychain only, and never copied to another phone. "After first unlock" lets the notification buttons
-    /// work from the Lock Screen. Returns false when the Keychain refuses.
+    /// Never copied to another phone. "After first unlock" lets the notification buttons work from the Lock Screen.
+    /// Returns false when the Keychain refuses.
     static func writePhoneKey(_ value: String) -> Bool {
-        SecItemDelete(query(phoneKey) as CFDictionary)
+        deletePhoneKey()
         var add = query(phoneKey)
         add[kSecValueData as String] = Data(value.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
-    static func delete(_ account: String) {
-        SecItemDelete(query(account) as CFDictionary)
-        UserDefaults.standard.removeObject(forKey: "fallback.\(account)")
+    static func deletePhoneKey() { SecItemDelete(query(phoneKey) as CFDictionary) }
+
+    /// Earlier versions could store a pasted full-access key; make sure none is left behind.
+    static func deleteOldSharedKey() {
+        SecItemDelete(query("apiKey") as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: "fallback.apiKey")
     }
 }

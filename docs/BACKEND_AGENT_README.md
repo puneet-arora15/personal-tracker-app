@@ -29,7 +29,7 @@ The iOS app lives in `personal-tracker-app` (branch `native-ios`). It already wo
 
 ## 0. What exists today (do not regress)
 
-Auth: every `/api` route accepts the login cookie **or** `Authorization: Bearer <TODO_API_KEY>` (`requireAuthOrKey`). Keep using it on new routes.
+Auth: every `/api` data route needs `Authorization: Bearer <key>` with a phone's key from signing in (`requireKey`). Keep using it on new routes.
 
 Routes the apps use: `/schedule` (GET/POST/PUT/DELETE, `PATCH /reorder`, `POST /regenerate`), `/checks`, `/gym` (+ `/plans`, `/set`, `/set-done`, `/cardio`, `/cardio-done`, `/note`), `/weight`, `/week-config`, `/log`, `/stats`, `/todos`, `/chat`.
 
@@ -248,7 +248,7 @@ One JSON document for the weekly Claude review: per day the schedule, ticks, gym
 
 ## Deployment on the Pi
 
-`git pull && npm install && tracker-update` (it runs `prisma db push`, so the new columns appear). New `.env` keys: `PLAN_MODEL` (optional), nothing else beyond `ANTHROPIC_API_KEY` / `TODO_API_KEY`. After deploying, open the app → More → Settings: the "Planning chat / Apply changes / Block end times" rows should show ticks.
+`git pull && npm install && tracker-update` (it runs `prisma db push`, so the new columns appear). New `.env` keys: `PLAN_MODEL` (optional), nothing else beyond `ANTHROPIC_API_KEY`. After deploying, open the app → More → Settings: the "Planning chat / Apply changes / Block end times" rows should show ticks.
 
 ## Acceptance checklist
 

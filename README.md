@@ -18,7 +18,7 @@ Built with [xtool](https://xtool.sh), so you build, sign and install from Linux.
 2. Edit `bundleID` in `xtool.yml` to something unique to you (free Apple IDs need an id nobody else has used).
 3. Phone: Settings → Privacy & Security → Developer Mode on. Plug it in.
 4. `xtool dev` — builds the app **and** the Live Activity extension, signs them with your free Apple ID, installs.
-5. Open the app → sign in with your email and password. Sign-in needs the Firebase settings in the server's `.env`; the `personal-tracker` README has the steps. An API key still works: tap **Use an API key instead**.
+5. Open the app → sign in with your email and password. Sign-in needs the Firebase settings in the server's `.env`; the `personal-tracker` README has the steps.
 
 Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` again to refresh), and the Live Activity extension uses a second App ID (the free account allows 10 new App IDs a week).
 
@@ -26,7 +26,7 @@ Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` 
 
 ## Server setup
 
-The app talks to your tracker server's `/api` with the same `TODO_API_KEY` bearer key as before. Out of the box it supports everything except **Plan chat's schedule changes** — until the backend work in [`docs/BACKEND_AGENT_README.md`](docs/BACKEND_AGENT_README.md) is done, Plan chat turns your message into tasks and schedule edits you make by hand (Today → block → pencil) still work, through the existing endpoints. Settings → Server shows which features your server has.
+The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`, set by `AppModel.server`. Out of the box it supports everything except **Plan chat's schedule changes** — until the backend work in [`docs/BACKEND_AGENT_README.md`](docs/BACKEND_AGENT_README.md) is done, Plan chat turns your message into tasks and schedule edits you make by hand (Today → block → pencil) still work, through the existing endpoints. Settings → Server shows which features your server has.
 
 ## Dynamic Island and notifications — what to expect
 
@@ -61,4 +61,4 @@ The contract tests drive the real server through the same code the app uses: add
 
 Nothing changes on the server until you tap **Apply** in Plan chat. Manual edits are the same operations. Block deletes can't touch the Sleep blocks.
 
-You sign in with Firebase (email and password). The password goes to Firebase only; the server then gives this phone its own key, which is kept in the Keychain, never copied to another phone and never written to local preferences. **More → Devices** lists signed-in phones, revokes them, and makes keys for Siri and Google Home that can only add to-dos. A pasted shared API key is also kept in the Keychain, falling back to local preferences if the Keychain refuses on a sideloaded build.
+You sign in with Firebase (email and password). The password goes to Firebase only; the server then gives this phone its own key, which is kept in the Keychain, never copied to another phone and never written to local preferences. **More → Devices** lists signed-in phones, revokes them, and makes keys for Siri and Google Home that can only add to-dos.

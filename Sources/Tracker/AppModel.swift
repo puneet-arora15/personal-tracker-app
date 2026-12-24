@@ -25,11 +25,11 @@ struct DayData {
 final class AppModel {
     static let shared = AppModel()
 
+    static let server = "https://tracker.puneet.org.uk"
+
     // MARK: settings (persisted)
-    var baseURL: String = "https://tracker.puneet.org.uk"
-    var apiKey: String = ""
-    /// True when `apiKey` came from signing in, not from a pasted shared key.
-    private(set) var signedIn = false
+    /// This phone's own key from signing in; empty when signed out.
+    private var phoneKey = ""
     /// Why the sign-in screen is showing, when the server ended the last sign-in.
     private(set) var signInNotice: String?
     var notificationSettings = NotificationSettings()
@@ -75,32 +75,15 @@ final class AppModel {
         startTicker()
     }
 
-    func saveConnection(url: String, key: String) async {
-        baseURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        SecretStore.write(apiKey, account: SecretStore.sharedKey)
-        SecretStore.delete(SecretStore.phoneKey)
-        signedIn = false
-        signInNotice = nil
-        persistSettings()
-        rebuildAPI()
-        plans = [:]; days = [:]
-        await refreshAll()
-    }
-
     // MARK: sign-in
 
-    /// Signs in with Firebase and keeps this phone's own key, which replaces any shared key.
-    func signIn(url: String, email: String, password: String) async throws {
-        let flow = try SignInFlow(server: url)
+    /// Signs in with Firebase and keeps this phone's own key.
+    func signIn(email: String, password: String) async throws {
+        let flow = try SignInFlow(server: Self.server)
         let key = try await flow.signIn(email: email, password: password, deviceName: UIDevice.current.model)
         let saved = SecretStore.writePhoneKey(key)
-        SecretStore.delete(SecretStore.sharedKey)
-        baseURL = flow.server
-        apiKey = key
-        signedIn = true
+        phoneKey = key
         signInNotice = nil
-        persistSettings()
         plans = [:]; days = [:]
         rebuildAPI()
         await refreshAll()
@@ -115,9 +98,8 @@ final class AppModel {
     }
 
     private func forgetPhoneKey(notice: String?) async {
-        SecretStore.delete(SecretStore.phoneKey)
-        apiKey = ""
-        signedIn = false
+        SecretStore.deletePhoneKey()
+        phoneKey = ""
         signInNotice = notice
         api = nil
         capabilities = nil
@@ -128,7 +110,7 @@ final class AppModel {
     }
 
     private func rebuildAPI() {
-        guard var a = TrackerAPI(baseURL: baseURL, apiKey: apiKey) else { api = nil; return }
+        guard var a = TrackerAPI(baseURL: Self.server, apiKey: phoneKey) else { api = nil; return }
         a.sendsEndTime = capabilities?.has("block-end-times") ?? false
         api = a
     }
@@ -465,9 +447,9 @@ final class AppModel {
     // MARK: errors
 
     func report(_ error: Error) {
-        if (error as? APIError)?.isUnauthorized == true, signedIn || !configured {
+        if (error as? APIError)?.isUnauthorized == true {
             // Several requests can fail together; only the first still finds a sign-in to end.
-            guard signedIn else { return }
+            guard configured else { return }
             Task { await forgetPhoneKey(notice: "You were signed out. Please sign in again.") }
             return
         }
@@ -486,25 +468,20 @@ final class AppModel {
     // MARK: persistence
 
     private struct Stored: Codable {
-        var baseURL: String
         var notifications: NotificationSettings
         var liveActivity: Bool
     }
 
     private func loadSettings() {
         if let data = UserDefaults.standard.data(forKey: "settings"), let s = try? JSONDecoder().decode(Stored.self, from: data) {
-            baseURL = s.baseURL; notificationSettings = s.notifications; liveActivityEnabled = s.liveActivity
+            notificationSettings = s.notifications; liveActivityEnabled = s.liveActivity
         }
-        if let key = SecretStore.read(SecretStore.phoneKey) {
-            apiKey = key
-            signedIn = true
-        } else {
-            apiKey = SecretStore.read(SecretStore.sharedKey) ?? ""
-        }
+        SecretStore.deleteOldSharedKey()
+        phoneKey = SecretStore.readPhoneKey() ?? ""
     }
 
     func persistSettings() {
-        let s = Stored(baseURL: baseURL, notifications: notificationSettings, liveActivity: liveActivityEnabled)
+        let s = Stored(notifications: notificationSettings, liveActivity: liveActivityEnabled)
         if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: "settings") }
     }
 
