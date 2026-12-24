@@ -27,6 +27,17 @@ public struct LiveActivityState: Codable, Hashable, Sendable {
     /// The moment this state stops being accurate and the activity should be refreshed.
     public var validUntil: Date { upcoming ? start : end }
     public var isResting: Bool { restEnd != nil }
+
+    /// Whether the rest timer is still counting at [now]. Views use this at render time, so an activity
+    /// the app could no longer update (it was suspended when the rest ended) falls back to the block.
+    public func isResting(at now: Date) -> Bool { (restEnd ?? .distantPast) > now }
+
+    /// When iOS should treat this content as stale: when the rest ends (so the island flips back to the
+    /// block), otherwise when the block does.
+    public func staleDate(now: Date) -> Date { isResting(at: now) ? (restEnd ?? validUntil) : validUntil }
+
+    /// True once there is nothing left to show: the block is over and no rest is running.
+    public func isExpired(at now: Date) -> Bool { !isResting(at: now) && now >= validUntil }
 }
 
 public enum LiveActivityPlanner {
@@ -50,6 +61,13 @@ public enum LiveActivityPlanner {
         // Between blocks (a gap, or before the day's first block): count down to the next one.
         if let next { return make(next, upcoming: true, after: plan.next(after: next.start)) }
         return nil
+    }
+
+    /// A gym rest timer on its own, for when no block is running (e.g. training outside the scheduled
+    /// gym block, or the day's schedule isn't loaded). The island must show the rest regardless.
+    public static func rest(label: String, until end: Date, now: Date, progress: DayProgress = DayProgress()) -> LiveActivityState {
+        LiveActivityState(title: "Rest", emoji: "⏱", start: now, end: end, done: progress.done, total: progress.total,
+                          waterMl: progress.waterMl, restEnd: end, restLabel: label)
     }
 
     /// When the state computed at [now] goes stale.

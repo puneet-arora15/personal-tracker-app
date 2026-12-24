@@ -387,12 +387,15 @@ final class AppModel {
             await NotificationService.shared.replaceAll(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings))
         }
 
-        guard liveActivityEnabled, let plan = plan(for: today) else {
-            if !liveActivityEnabled { await LiveActivityService.shared.end() }
-            return
+        guard liveActivityEnabled else { await LiveActivityService.shared.end(); return }
+
+        // What's on now (nil while asleep, or if today isn't loaded yet).
+        var state = plan(for: today).flatMap { LiveActivityPlanner.state(plan: $0, progress: progress(for: today), now: now) }
+        // A running gym rest always wins — even outside a scheduled block — so the island shows it.
+        if let r = rest, r.end > now {
+            if var s = state { s.restEnd = r.end; s.restLabel = r.label; state = s }
+            else { state = LiveActivityPlanner.rest(label: r.label, until: r.end, now: now, progress: progress(for: today)) }
         }
-        var state = LiveActivityPlanner.state(plan: plan, progress: progress(for: today), now: now)
-        if var s = state, let r = rest, r.end > now { s.restEnd = r.end; s.restLabel = r.label; state = s }
         await LiveActivityService.shared.sync(state, dayLabel: DateKey.dayNames[DateKey.dow(today, calendar: calendar)])
     }
 

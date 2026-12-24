@@ -12,14 +12,17 @@ struct TrackerWidgets: WidgetBundle {
 struct TrackerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TrackerActivityAttributes.self) { context in
-            LockScreenView(state: context.state, stale: context.isStale)
+            // "stale" only matters once the block is over and no rest is running; a stale date set at the end
+            // of a rest must flip the view back to the block, not to "Open Tracker to refresh".
+            LockScreenView(state: context.state, stale: context.isStale && context.state.isExpired(at: Date()))
                 .activityBackgroundTint(Color.black.opacity(0.88))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let s = context.state
+            let resting = s.isResting(at: Date())
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(s.isResting ? "⏱" : s.emoji).font(.system(size: 32))
+                    Text(resting ? "⏱" : s.emoji).font(.system(size: 32))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     CountdownText(state: s).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(accent)
@@ -27,8 +30,8 @@ struct TrackerLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
-                        Text(s.isResting ? "Rest · \(s.restLabel ?? "")" : s.title).font(.headline).lineLimit(1)
-                        Text(s.upcoming ? "Starts soon" : (s.isResting ? "Next set when the timer ends" : "On now")).font(.caption2).foregroundStyle(.secondary)
+                        Text(resting ? "Rest · \(s.restLabel ?? "")" : s.title).font(.headline).lineLimit(1)
+                        Text(s.upcoming ? "Starts soon" : (resting ? "Next set when the timer ends" : "On now")).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -43,11 +46,11 @@ struct TrackerLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Text(s.isResting ? "⏱" : s.emoji)
+                Text(resting ? "⏱" : s.emoji)
             } compactTrailing: {
                 CountdownText(state: s).frame(maxWidth: 54).monospacedDigit().foregroundStyle(accent)
             } minimal: {
-                Text(s.isResting ? "⏱" : s.emoji)
+                Text(resting ? "⏱" : s.emoji)
             }
         }
     }
@@ -61,7 +64,7 @@ struct CountdownText: View {
     let state: LiveActivityState
     var body: some View {
         let now = Date()
-        let target = state.restEnd ?? state.validUntil
+        let target = state.isResting(at: now) ? (state.restEnd ?? state.validUntil) : state.validUntil
         Text(timerInterval: now...max(target, now.addingTimeInterval(1)), countsDown: true, showsHours: false)
     }
 }
@@ -70,7 +73,7 @@ struct ProgressBar: View {
     let state: LiveActivityState
     var body: some View {
         let now = Date()
-        if let rest = state.restEnd {
+        if state.isResting(at: now), let rest = state.restEnd {
             ProgressView(timerInterval: now...max(rest, now.addingTimeInterval(1)), countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
                 .tint(accent)
         } else if state.upcoming {
@@ -88,9 +91,9 @@ struct LockScreenView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Text(state.isResting ? "⏱" : state.emoji).font(.system(size: 40))
+            Text(state.isResting(at: Date()) ? "⏱" : state.emoji).font(.system(size: 40))
             VStack(alignment: .leading, spacing: 6) {
-                Text(state.isResting ? "Rest · \(state.restLabel ?? "")" : state.title).font(.headline).lineLimit(1)
+                Text(state.isResting(at: Date()) ? "Rest · \(state.restLabel ?? "")" : state.title).font(.headline).lineLimit(1)
                 if stale {
                     Text("Open Tracker to refresh").font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -106,7 +109,7 @@ struct LockScreenView: View {
             if !stale {
                 VStack(alignment: .trailing, spacing: 0) {
                     CountdownText(state: state).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(accent).multilineTextAlignment(.trailing)
-                    Text(state.isResting ? "rest" : (state.upcoming ? "to start" : "left")).font(.caption2).foregroundStyle(.secondary)
+                    Text(state.isResting(at: Date()) ? "rest" : (state.upcoming ? "to start" : "left")).font(.caption2).foregroundStyle(.secondary)
                 }.frame(maxWidth: 110)
             }
         }

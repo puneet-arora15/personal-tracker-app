@@ -14,6 +14,7 @@ final class LiveActivityService {
 
     var isAvailable: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
     var isRunning: Bool { activity != nil || !Activity<TrackerActivityAttributes>.activities.isEmpty }
+    var lastSummary: String { last.map { $0.isResting ? "rest · \($0.restLabel ?? "")" : $0.title } ?? "none" }
 
     /// Shows [state], or ends the activity when it is nil.
     func sync(_ state: LiveActivityState?, dayLabel: String) async {
@@ -22,7 +23,7 @@ final class LiveActivityService {
         guard let state else { await end(); return }
         if state == last, activity != nil { return }
 
-        let content = ActivityContent(state: state, staleDate: state.validUntil)
+        let content = ActivityContent(state: state, staleDate: state.staleDate(now: Date()))
         if let activity, activity.activityState == .active || activity.activityState == .stale {
             await activity.update(content)
             last = state

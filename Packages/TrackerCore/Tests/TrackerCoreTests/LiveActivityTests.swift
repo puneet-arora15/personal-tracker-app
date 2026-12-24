@@ -44,6 +44,32 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertNil(LiveActivityPlanner.nextChange(plan: plan, now: at(d, "03:00")))
     }
 
+    func testRestOnlyStateWorksOutsideAnyBlock() {
+        let now = at(d, "03:00")            // asleep: the planner itself returns nothing
+        XCTAssertNil(LiveActivityPlanner.state(plan: plan, progress: DayProgress(), now: now))
+        let s = LiveActivityPlanner.rest(label: "Chest Press", until: now.addingTimeInterval(90), now: now)
+        XCTAssertTrue(s.isResting(at: now))
+        XCTAssertEqual(s.restLabel, "Chest Press")
+        XCTAssertEqual(s.validUntil, now.addingTimeInterval(90))
+    }
+
+    func testStaleDateFollowsTheRestWhileItRunsThenTheBlock() throws {
+        var s = try XCTUnwrap(state("07:00"))                    // gym block ends 07:35
+        XCTAssertEqual(s.staleDate(now: at(d, "07:00")), at(d, "07:35"))
+        s.restEnd = at(d, "07:02"); s.restLabel = "x"
+        XCTAssertEqual(s.staleDate(now: at(d, "07:00")), at(d, "07:02"), "flip back to the block when the rest ends")
+        XCTAssertEqual(s.staleDate(now: at(d, "07:10")), at(d, "07:35"), "rest is over: the block again")
+    }
+
+    func testRestEndsEvenIfTheAppCouldNotUpdateTheActivity() throws {
+        var s = try XCTUnwrap(state("07:00"))
+        s.restEnd = at(d, "07:02")
+        XCTAssertTrue(s.isResting(at: at(d, "07:01")))
+        XCTAssertFalse(s.isResting(at: at(d, "07:03")), "evaluated at render time, so a suspended app doesn't leave 'Rest 0:00' up")
+        XCTAssertFalse(s.isExpired(at: at(d, "07:03")))
+        XCTAssertTrue(s.isExpired(at: at(d, "07:40")))
+    }
+
     func testRestTimerFieldsAreOptionalAndRoundTripThroughJSON() throws {
         var s = try XCTUnwrap(state("07:00"))
         XCTAssertFalse(s.isResting)
