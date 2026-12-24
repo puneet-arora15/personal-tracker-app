@@ -75,6 +75,15 @@ final class LiveActivityService {
         } else {
             out.append("2. Embedded extensions: NONE  ← the widget extension is not in the app")
         }
+        if let plugins = Bundle.main.builtInPlugInsURL,
+           let ext = (try? FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil))?.first(where: { $0.pathExtension == "appex" }),
+           let bundle = Bundle(url: ext) {
+            let point = (bundle.infoDictionary?["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"]
+            let exeOK = bundle.executableURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            out.append("   extension id: \(bundle.bundleIdentifier ?? "?")")
+            out.append("   extension point: \(point.map { "\($0)" } ?? "MISSING  ← needs com.apple.widgetkit-extension")")
+            out.append("   executable present: \(exeOK)   id starts with app id: \((bundle.bundleIdentifier ?? "").hasPrefix(Bundle.main.bundleIdentifier ?? "?"))")
+        }
         let auth = ActivityAuthorizationInfo()
         out.append("3. iOS allows Live Activities for this app: \(auth.areActivitiesEnabled)")
         out.append("   (if false: iOS Settings → Tracker → Live Activities)")

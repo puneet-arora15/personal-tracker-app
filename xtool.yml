@@ -6,3 +6,6 @@ infoPath: Support/Tracker-Info.plist
 extensions:
   - product: TrackerWidget
     infoPath: Support/TrackerWidget-Info.plist
+
+# App icon (1024x1024 PNG)
+iconPath: Support/AppIcon.png
