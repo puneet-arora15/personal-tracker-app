@@ -162,6 +162,16 @@ struct SettingsView: View {
                     Text("To see it, start the test timer and then go to the Home Screen or lock the phone — iOS doesn't show an app's own activity in the island while you're inside that app. Only the rest between gym sets shows here. When a rest ends with the phone locked it says the rest is over, and goes away when you open the app.")
                 }
 
+                Section {
+                    Toggle("Import from Reminders", isOn: Binding(get: { model.reminderImportEnabled }, set: { on in Task { await model.setReminderImport(on) } }))
+                        .disabled(!model.supportsReminderImport)
+                    if let problem = model.reminderImportProblem { Text(problem).font(.caption).foregroundStyle(Theme.amber) }
+                } header: { Text("Siri") } footer: {
+                    Text(model.supportsReminderImport
+                         ? "Make a list called “Tracker” in the Reminders app, then say “Hey Siri, add buy milk to my Tracker list”. It becomes a to-do here when you next open the app. Other lists are never read, and the reminder stays in Reminders."
+                         : "Needs a newer version of the tracker server.")
+                }
+
                 Section("About") {
                     LabeledContent("Today") { Text(model.today) }
                     LabeledContent("Server") { Text(AppModel.server).lineLimit(1).truncationMode(.middle) }

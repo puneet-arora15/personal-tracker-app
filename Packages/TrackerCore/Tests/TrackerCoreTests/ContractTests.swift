@@ -153,6 +153,22 @@ final class ContractTests: XCTestCase {
         try await api.deleteTodoSection(id: home.id)
     }
 
+    func testReminderIsImportedOnce() async throws {
+        guard try await api.capabilities().has(ReminderImport.capability) else { return }   // server predates imports
+        let r = ImportableReminder(sharedID: "contract-\(UUID().uuidString)", localID: "local", title: "From Reminders", notes: "2 litres",
+                                   due: DateComponents(year: 2026, month: 12, day: 25, hour: 9, minute: 30), priority: 1)
+        for _ in 1...2 {
+            let out = await ReminderImport.run([r], sent: [], api: api)   // the second time, as if the first answer was lost
+            XCTAssertNil(out.error)
+            XCTAssertEqual(out.sent, [r.key, "local"])
+        }
+        let saved = try await api.todos().filter { $0.title == "From Reminders" }
+        XCTAssertEqual(saved.count, 1)
+        let t = try XCTUnwrap(saved.first)
+        XCTAssertEqual([t.due, t.dueTime, t.priority, t.notes, t.source], ["2026-12-25", "09:30", "high", "2 litres", "reminders"])
+        try await api.deleteTodo(id: t.id)
+    }
+
     func testWeightRoundTrip() async throws {
         try await api.saveWeight(date: day, kg: 80.4)
         let saved = try await api.weight(date: day)

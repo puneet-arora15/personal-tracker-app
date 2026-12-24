@@ -33,6 +33,9 @@ final class AppModel {
     private(set) var signInNotice: String?
     var notificationSettings = NotificationSettings()
     var liveActivityEnabled = true
+    private(set) var reminderImportEnabled = false
+    /// Why reminders are not being imported, shown under the switch.
+    private(set) var reminderImportProblem: String?
 
     // MARK: server state
     private(set) var api: TrackerAPI?
@@ -63,6 +66,7 @@ final class AppModel {
     var today: String { DateKey.string(from: Date(), calendar: calendar) }
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
     var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
+    var supportsReminderImport: Bool { capabilities?.has(ReminderImport.capability) ?? false }
 
     // MARK: lifecycle
 
@@ -159,7 +163,7 @@ final class AppModel {
         guard let api else { return }
         // First, because what the server supports decides what the other requests ask for.
         capabilities = try? await api.capabilities()
-        async let todos: Void = loadTodos()
+        async let todos: Void = refreshTodos()
         async let plans: Void = loadPlans()
         await loadDay(selectedDate)
         await loadAhead()
@@ -249,6 +253,45 @@ final class AppModel {
             todos = try await api.todos()
             if supportsTodoSections { todoSections = try await api.todoSections() }
         } catch { report(error) }
+    }
+
+    /// Imports first, so what you just told Siri is in the list that loads.
+    func refreshTodos() async {
+        await importReminders()
+        await loadTodos()
+    }
+
+    // MARK: Apple Reminders
+
+    private static let sentRemindersKey = "reminders.sent"
+
+    func setReminderImport(_ on: Bool) async {
+        reminderImportProblem = nil
+        if on, await !ReminderService.shared.requestAccess() {
+            reminderImportProblem = "Allow full access to Reminders for Tracker in iOS Settings, then try again."
+            return
+        }
+        reminderImportEnabled = on
+        persistSettings()
+        if on { await refreshTodos() }
+    }
+
+    /// Reminders the server did not confirm are not remembered as sent, so the next refresh tries them again.
+    private func importReminders() async {
+        guard let api, reminderImportEnabled, supportsReminderImport else { return }
+        guard ReminderService.shared.hasAccess else {
+            reminderImportProblem = "Allow full access to Reminders for Tracker in iOS Settings."
+            return
+        }
+        guard let reminders = await ReminderService.shared.openReminders() else {
+            reminderImportProblem = "There is no list called “\(ReminderImport.listName)” in the Reminders app."
+            return
+        }
+        reminderImportProblem = nil
+        let sent = Set(UserDefaults.standard.stringArray(forKey: Self.sentRemindersKey) ?? [])
+        let outcome = await ReminderImport.run(reminders, sent: sent, api: api)
+        UserDefaults.standard.set(outcome.sent.sorted(), forKey: Self.sentRemindersKey)
+        if let error = outcome.error { report(error) }
     }
 
     // MARK: derived
@@ -535,18 +578,20 @@ final class AppModel {
     private struct Stored: Codable {
         var notifications: NotificationSettings
         var liveActivity: Bool
+        var reminderImport: Bool?   // missing in settings saved by earlier versions
     }
 
     private func loadSettings() {
         if let data = UserDefaults.standard.data(forKey: "settings"), let s = try? JSONDecoder().decode(Stored.self, from: data) {
             notificationSettings = s.notifications; liveActivityEnabled = s.liveActivity
+            reminderImportEnabled = s.reminderImport ?? false
         }
         SecretStore.deleteOldSharedKey()
         phoneKey = SecretStore.readPhoneKey() ?? ""
     }
 
     func persistSettings() {
-        let s = Stored(notifications: notificationSettings, liveActivity: liveActivityEnabled)
+        let s = Stored(notifications: notificationSettings, liveActivity: liveActivityEnabled, reminderImport: reminderImportEnabled)
         if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: "settings") }
     }
 
