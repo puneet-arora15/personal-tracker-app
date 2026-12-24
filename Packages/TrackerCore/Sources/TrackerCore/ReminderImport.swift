@@ -29,10 +29,14 @@ public struct ImportableReminder: Hashable, Sendable {
     public var due: String?
     public var dueTime: String?
     public var priority: String
+    /// When the reminder has done its job and may be removed: straight away without a date, otherwise once its
+    /// time (or its whole day) has passed, because removing it would silence its alert.
+    public var removableFrom: Date
 
-    /// `priority` is the Reminders scale: 1–4 high, 5 medium, 6–9 low, 0 none.
+    /// `priority` is the Reminders scale: 1–4 high, 5 medium, 6–9 low, 0 none. `alarms` are the ones set for a fixed time.
+    /// `keep` is for a reminder that must never be removed: one that repeats, or alerts at a place.
     public init(list: ImportList = .toDo, sharedID: String?, localID: String, title: String, notes: String = "", due: DateComponents? = nil,
-                priority: Int = 0, calendar: Calendar = .current) {
+                priority: Int = 0, alarms: [Date] = [], keep: Bool = false, calendar: Calendar = .current) {
         self.list = list
         key = sharedID.flatMap { $0.isEmpty ? nil : $0 } ?? localID
         self.localID = localID
@@ -44,6 +48,13 @@ public struct ImportableReminder: Hashable, Sendable {
         case 6...9: self.priority = "low"
         default: self.priority = "normal"
         }
+        var last = alarms.max() ?? .distantPast
+        if let day = self.due {
+            last = max(last, DateKey.instant(day, minutes: dueTime.flatMap { TimeOfDay($0)?.minutes } ?? 1440, calendar: calendar))
+        } else if due != nil {
+            last = .distantFuture   // a date that can't be read
+        }
+        removableFrom = keep ? .distantFuture : last
     }
 
     private static func wallClock(_ due: DateComponents?, calendar: Calendar) -> (String?, String?) {
@@ -59,7 +70,7 @@ public struct ImportableReminder: Hashable, Sendable {
     }
 }
 
-/// Copies reminders to the server's to-do list. Reminders itself is never changed.
+/// Moves reminders to the server's to-do list.
 public enum ReminderImport {
     /// The server feature this needs: it adds each key only once, so repeating a request is safe.
     public static let capability = "todo-import"
@@ -90,6 +101,13 @@ public enum ReminderImport {
             out.sent.formUnion([r.key, r.localID])
         }
         return out
+    }
+
+    /// The reminders that are safe to remove from Reminders after `run`. None while anything is still waiting to be
+    /// added: removing a reminder may take its subtasks with it, and iOS doesn't say which reminders those are.
+    public static func removable(_ reminders: [ImportableReminder], after outcome: Outcome, now: Date) -> [ImportableReminder] {
+        guard outcome.error == nil else { return [] }
+        return reminders.filter { !outcome.sent.isDisjoint(with: [$0.key, $0.localID]) && $0.removableFrom <= now }
     }
 
     /// The to-do section groceries go in, made when there isn't one.

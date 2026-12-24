@@ -263,6 +263,11 @@ final class AppModel {
         let outcome = await ReminderImport.run(reminders, sent: sent, api: api)
         UserDefaults.standard.set(outcome.sent.sorted(), forKey: Self.sentRemindersKey)
         if let error = outcome.error { report(error) }
+        do {
+            try ReminderService.shared.remove(ReminderImport.removable(reminders, after: outcome, now: Date()))
+        } catch {
+            reminderImportProblem = "Imported, but some reminders could not be removed from Reminders. The next refresh tries again."
+        }
     }
 
     // MARK: derived
