@@ -27,6 +27,8 @@ struct PlanChatView: View {
         "Free up 2–4pm this afternoon",
         "Add a 30 min walk after lunch",
         "Make today lighter — I'm tired",
+        "Raise my lat pulldown by 2kg",
+        "Every Tuesday, start dinner at 7:30pm",
         "Add 'call plumber' to my tasks for Friday",
     ]
 
@@ -98,7 +100,7 @@ struct PlanChatView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("✨").font(.system(size: 40))
             Text("Tell me how you want the day to change").font(.system(.title3, design: .rounded, weight: .bold))
-            Text("I'll propose edits to your schedule and tasks. Nothing changes until you tap Apply.")
+            Text("I'll propose edits to your schedule, tasks, gym plan and repeating week. Nothing changes until you tap Apply.")
                 .font(.subheadline).foregroundStyle(Theme.dim)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(suggestions, id: \.self) { s in
@@ -225,6 +227,7 @@ struct MessageView: View {
                         Text(op.describe(blocks: model.days[op.date ?? ""]?.blocks ?? [], todos: model.todos)).font(.subheadline)
                         if let d = op.date, d != model.today { Text(dayText(d)).font(.caption).foregroundStyle(Theme.dim) }
                         if let err = errorText(index) { Text(err).font(.caption).foregroundStyle(Theme.red) }
+                        if let note = noteText(index) { Text(note).font(.caption).foregroundStyle(Theme.amber) }
                     }
                 }
             }
@@ -255,6 +258,11 @@ struct MessageView: View {
 
     private func errorText(_ index: Int) -> String? {
         if case .applied(let results) = message.outcome { return results.first { $0.index == index && !$0.ok }?.error }
+        return nil
+    }
+
+    private func noteText(_ index: Int) -> String? {
+        if case .applied(let results) = message.outcome { return results.first { $0.index == index }?.note }
         return nil
     }
 

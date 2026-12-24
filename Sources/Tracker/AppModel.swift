@@ -141,6 +141,7 @@ final class AppModel {
         await loadDay(selectedDate)
         await loadTodos()
         await loadAhead()
+        await loadPlans()
         await askForNotificationsOnce()
         await syncSystemSurfaces()
     }
@@ -172,6 +173,11 @@ final class AppModel {
     }
 
     // MARK: loading
+
+    /// Gym plans can change on the server, so every refresh re-reads them; if that fails the last ones stay.
+    private func loadPlans() async {
+        if let fresh = try? await api?.gymPlans() { plans = fresh }
+    }
 
     func loadDay(_ date: String) async {
         guard let api else { return }
@@ -410,9 +416,11 @@ final class AppModel {
         } else {
             results = await PlanApplier(api: api).apply(ops)
         }
-        let touched = Set(ops.compactMap { $0.touchesSchedule ? $0.date : nil })
+        var touched = Set(ops.compactMap { $0.touchesSchedule ? $0.date : nil })
+        if ops.contains(where: \.touchesWeek) { touched.formUnion(days.keys.filter { $0 >= today }) }
         for d in touched { await loadDay(d) }
-        if ops.contains(where: { !$0.touchesSchedule }) { await loadTodos() }
+        if ops.contains(where: \.touchesTodos) { await loadTodos() }
+        if ops.contains(where: \.touchesGymPlan) { await loadPlans() }
         await syncSystemSurfaces()
         if results.allSatisfy(\.ok) { Haptics.success() } else { Haptics.warn() }
         return results

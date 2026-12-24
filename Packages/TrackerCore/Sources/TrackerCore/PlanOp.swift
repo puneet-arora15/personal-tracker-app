@@ -6,6 +6,8 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case addBlock = "add_block", updateBlock = "update_block", deleteBlock = "delete_block", regenerateDay = "regenerate_day"
         case addTodo = "add_todo", updateTodo = "update_todo", completeTodo = "complete_todo", deleteTodo = "delete_todo"
+        case addExercise = "add_exercise", updateExercise = "update_exercise", removeExercise = "remove_exercise"
+        case addWeekly = "add_weekly_block", updateWeekly = "update_weekly_block", removeWeekly = "remove_weekly_block", resetWeekly = "reset_weekly_days"
     }
 
     public var id = UUID()
@@ -26,28 +28,56 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
     public var done: Bool?
     /// add_block inside another block: also create a "<title> (cont.)" block that resumes afterwards. Default true.
     public var resume: Bool?
+    // Gym plan ops. `title` is the exercise name; `position` is only sent back by the server's undo list.
+    public var gymKey: String?
+    public var exerciseId: String?
+    public var sets: Int?
+    public var reps: Int?
+    public var weight: Double?
+    public var unit: String?
+    public var position: Int?
+    // Repeating week ops: which weekdays ("mon"…"sun") and which block of the week.
+    public var days: [String]?
+    public var blockKey: String?
 
     enum CodingKeys: String, CodingKey {
         case op, summary, date, blockId, todoId, time, endTime, title, emoji, note, items, due, dueTime, priority, done, resume
+        case gymKey, exerciseId, sets, reps, weight, unit, position, days, blockKey
     }
 
     public init(_ op: Kind, summary: String? = nil, date: String? = nil, blockId: Int? = nil, todoId: Int? = nil,
                 time: String? = nil, endTime: String? = nil, title: String? = nil, emoji: String? = nil, note: String? = nil,
-                items: [Item]? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, resume: Bool? = nil) {
+                items: [Item]? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, resume: Bool? = nil,
+                gymKey: String? = nil, exerciseId: String? = nil, sets: Int? = nil, reps: Int? = nil, weight: Double? = nil, unit: String? = nil,
+                days: [String]? = nil, blockKey: String? = nil) {
         self.op = op; self.summary = summary; self.date = date; self.blockId = blockId; self.todoId = todoId
         self.time = time; self.endTime = endTime; self.title = title; self.emoji = emoji; self.note = note
         self.items = items; self.due = due; self.dueTime = dueTime; self.priority = priority; self.done = done; self.resume = resume
+        self.gymKey = gymKey; self.exerciseId = exerciseId; self.sets = sets; self.reps = reps; self.weight = weight; self.unit = unit
+        self.days = days; self.blockKey = blockKey
     }
 
     public var touchesSchedule: Bool {
         switch op { case .addBlock, .updateBlock, .deleteBlock, .regenerateDay: return true; default: return false }
     }
 
+    public var touchesGymPlan: Bool {
+        switch op { case .addExercise, .updateExercise, .removeExercise: return true; default: return false }
+    }
+
+    /// Changes every coming week, so any loaded day may be out of date afterwards.
+    public var touchesWeek: Bool {
+        switch op { case .addWeekly, .updateWeekly, .removeWeekly, .resetWeekly: return true; default: return false }
+    }
+
+    public var touchesTodos: Bool { !touchesSchedule && !touchesGymPlan && !touchesWeek }
+
     /// The server's summary if it sent one, otherwise a sentence built from the fields.
     public func describe(blocks: [Block] = [], todos: [Todo] = []) -> String {
         if let s = summary, !s.isEmpty { return s }
         func t(_ s: String?) -> String { s.flatMap(TimeOfDay.init)?.display ?? (s ?? "?") }
         let block = blockId.flatMap { id in blocks.first { $0.serverID == id } }
+        let weekdays = (days ?? []).map(\.capitalized).joined(separator: ", ")
         let todo = todoId.flatMap { id in todos.first { $0.id == id } }
         switch op {
         case .addBlock:
@@ -67,6 +97,13 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
         case .updateTodo: return "Update to-do “\(todo?.title ?? title ?? "")”"
         case .completeTodo: return "Complete “\(todo?.title ?? "to-do")”"
         case .deleteTodo: return "Delete “\(todo?.title ?? "to-do")”"
+        case .addExercise: return "Add \(title ?? "exercise") to \(gymKey ?? "the gym plan")"
+        case .updateExercise: return "Change \(title ?? "an exercise") in \(gymKey ?? "the gym plan")"
+        case .addWeekly: return "Every \(weekdays): add \(title ?? "block")"
+        case .updateWeekly: return "Every \(weekdays): change \(blockKey ?? "a block")"
+        case .removeWeekly: return "Every \(weekdays): remove \(blockKey ?? "a block")"
+        case .resetWeekly: return "Every \(weekdays): go back to the original plan"
+        case .removeExercise: return "Remove an exercise from \(gymKey ?? "the gym plan")"
         }
     }
 }
@@ -85,6 +122,8 @@ public struct PlanChatRequest: Codable, Sendable {
     public var today: String
     public var timezone: String
     public var history: [PlanChatTurn]
+    /// Kinds of op this app can read. The server never proposes one that isn't listed, because an unknown op fails the whole reply.
+    public var supports = ["gym-ops", "week-ops"]
     public init(message: String, date: String, today: String, timezone: String, history: [PlanChatTurn] = []) {
         self.message = message; self.date = date; self.today = today; self.timezone = timezone; self.history = history
     }
@@ -114,7 +153,8 @@ public struct OpResult: Codable, Hashable, Sendable {
     public var index: Int
     public var ok: Bool
     public var error: String?
-    public init(index: Int, ok: Bool, error: String? = nil) { self.index = index; self.ok = ok; self.error = error }
+    public var note: String?   // it worked, but there is something to know (a day that was left unchanged)
+    public init(index: Int, ok: Bool, error: String? = nil, note: String? = nil) { self.index = index; self.ok = ok; self.error = error; self.note = note }
 }
 
 public struct PlanApplyResponse: Codable, Sendable {

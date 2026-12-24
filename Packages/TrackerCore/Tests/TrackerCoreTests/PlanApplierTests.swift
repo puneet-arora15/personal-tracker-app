@@ -102,6 +102,11 @@ final class PlanApplierTests: XCTestCase {
         assertConsistent()
     }
 
+    func testGymOpsNeedTheServer() async throws {
+        let r = await applier.apply([PlanOp(.updateExercise, gymKey: "Upper Push", exerciseId: "cp", weight: 35)])
+        XCTAssertFalse(r[0].ok)
+    }
+
     func testTodoOps() async throws {
         _ = await applier.apply([PlanOp(.addTodo, title: "Call plumber", due: day, priority: "high")])
         let id = server.todos[0].id

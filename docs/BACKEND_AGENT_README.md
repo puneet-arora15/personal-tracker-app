@@ -143,6 +143,10 @@ All block ops carry `date`. Every op is applied independently (a failing op does
 
 To-do ops: `add_todo {title, due?, dueTime?, priority?}`, `update_todo {todoId, title?, due?, dueTime?, priority?, done?}` (`due: ""` clears), `complete_todo {todoId}`, `delete_todo {todoId}` — thin wrappers over the existing todo routes.
 
+Gym plan ops (capability `gym-ops`): `add_exercise {gymKey, title, sets, reps, weight?, unit?}`, `update_exercise {gymKey, exerciseId, title?, sets?, reps?, weight?}`, `remove_exercise {gymKey, exerciseId}`. They change the plan itself, not one day, so they carry no `date`; `title` is the exercise name. The app lists the op groups it can read in the chat request (`"supports": ["gym-ops"]`), and the server must not propose gym ops without it: an app that doesn't know an op rejects the whole reply.
+
+Repeating week ops (capability `week-ops`, and `"week-ops"` in `supports`): `add_weekly_block {days, time, endTime?, title, emoji?, note?}`, `update_weekly_block {days, blockKey, time?, endTime?, title?, emoji?, note?, gymKey?}`, `remove_weekly_block {days, blockKey}`, `reset_weekly_days {days}`. `days` is a list of `"mon"`…`"sun"`; `blockKey` names a block of the week (`gym`, `lunch`, `work-pm`, …) and comes from the server. They apply from today on, including to coming days that are already saved. A result can carry a `note` naming saved days that were left unchanged.
+
 ---
 
 ## 4. `POST /api/plan/apply` (P0)
