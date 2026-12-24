@@ -15,7 +15,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "Tracker", dependencies: [.product(name: "TrackerCore", package: "TrackerCore")]),
-        .target(name: "TrackerWidget", dependencies: [.product(name: "TrackerCore", package: "TrackerCore")]),
+        .target(name: "TrackerWidget", dependencies: [.product(name: "TrackerCore", package: "TrackerCore")],
+                // xtool links the extension with `-e _NSExtensionMain`, so nothing references the widget and the
+                // linker strips it all, leaving an empty .appex (xtool-org/xtool#313). `-u _main` keeps the
+                // @main WidgetBundle and everything it uses.
+                linkerSettings: [.unsafeFlags(["-Xlinker", "-u", "-Xlinker", "_main"])]),
     ],
     swiftLanguageModes: [.v5]
 )
