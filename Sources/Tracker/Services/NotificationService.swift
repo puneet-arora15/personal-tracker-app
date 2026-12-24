@@ -9,6 +9,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
 
     static let blockCategory = "BLOCK"
+    static let reminderCategory = "REMINDER"   // a block with nothing to mark done
     static let doneAction = "DONE"
     static let snoozeAction = "SNOOZE"
 
@@ -18,6 +19,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         let snooze = UNNotificationAction(identifier: Self.snoozeAction, title: "Snooze 10 min", options: [])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.blockCategory, actions: [done, snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.reminderCategory, actions: [snooze], intentIdentifiers: [], options: []),
         ])
     }
 
@@ -38,7 +40,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             content.body = n.body
             content.sound = .default
             content.threadIdentifier = n.date
-            if n.kind == .blockStart { content.categoryIdentifier = Self.blockCategory }
+            if n.kind == .blockStart { content.categoryIdentifier = n.pendingItems.isEmpty ? Self.reminderCategory : Self.blockCategory }
             content.userInfo = Self.userInfo(for: n)
             let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: n.fire)
             let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
