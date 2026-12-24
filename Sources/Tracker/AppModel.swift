@@ -78,6 +78,35 @@ final class AppModel {
         startTicker()
     }
 
+    /// Run by iOS while the app is closed: re-reads today and the next two days and re-plans notifications.
+    /// Unless every request succeeds, the notifications already pending are left as they are.
+    func backgroundRefresh() async {
+        if !started {
+            loadSettings()
+            NotificationService.shared.setUp()
+            rebuildAPI()
+        }
+        guard let api else { return }
+        do {
+            let gymPlans = try await api.gymPlans()
+            var fresh: [String: DayData] = [:]
+            for offset in 0...2 {
+                let key = DateKey.adding(days: offset, to: today, calendar: calendar)
+                async let b = api.schedule(date: key)
+                async let c = api.checks(date: key)
+                async let g = api.gym(date: key)
+                let (blocks, checks, gym) = try await (b, c, g)
+                fresh[key] = DayData(blocks: blocks, checks: checks, gym: gym, weight: days[key]?.weight)
+            }
+            plans = gymPlans
+            days.merge(fresh) { _, new in new }
+        } catch {
+            return   // offline, timed out or signed out: opening the app deals with it
+        }
+        await replanNotifications()
+        BackgroundRefreshService.recordRun()
+    }
+
     // MARK: sign-in
 
     /// Signs in with Firebase and keeps this phone's own key.
@@ -109,7 +138,7 @@ final class AppModel {
         capabilities = nil
         plans = [:]; days = [:]; todos = []; todoSections = []; weightHistory = []; badminton = [:]
         stopRest()
-        await NotificationService.shared.replaceAll(with: [])
+        await NotificationService.shared.replaceAll(with: [], keepSnoozed: false)
         await syncSystemSurfaces()
     }
 
@@ -456,6 +485,11 @@ final class AppModel {
     }
 
     func syncSystemSurfaces() async {
+        await replanNotifications()
+        await syncLiveActivity()
+    }
+
+    private func replanNotifications() async {
         let now = Date()
         var nd: [NotificationDay] = []
         for offset in 0...2 {
@@ -467,8 +501,6 @@ final class AppModel {
         if configured {
             await NotificationService.shared.replaceAll(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings))
         }
-
-        await syncLiveActivity()
     }
 
     /// The Live Activity is only ever the gym rest timer; schedule blocks are notifications.

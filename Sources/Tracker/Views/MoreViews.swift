@@ -139,7 +139,7 @@ struct SettingsView: View {
                         return .done("Arrives in 5 seconds")
                     }
                 } header: { Text("Notifications") } footer: {
-                    Text("Work, sleep and other long blocks always notify. Planned on this phone from your schedule, so they work without a server push. They refresh whenever you open the app or tick something.")
+                    Text("Work, sleep and other long blocks always notify. Planned on this phone from your schedule, so they work without a server push. They refresh whenever you open the app or tick something, and in the background when iOS allows.\nLast background refresh: \(BackgroundRefreshService.lastRun?.formatted(date: .abbreviated, time: .shortened) ?? "not yet").")
                 }
 
                 Section {
