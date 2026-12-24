@@ -108,7 +108,10 @@ struct RestBanner: View {
             Text(timerInterval: Date()...max(rest.end, Date().addingTimeInterval(1)), countsDown: true)
                 .font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit().foregroundStyle(Theme.accent)
             Spacer()
-            Button("Skip") { model.stopRest() }.font(.caption.weight(.bold))
+            Button { model.stopRest() } label: {
+                Text("Skip").font(.subheadline.weight(.bold)).foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 16).frame(height: 40).background(Theme.accent.opacity(0.15), in: Capsule())
+            }.buttonStyle(PressableStyle())
         }
         .card(fill: Theme.cardRaised)
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.accent.opacity(0.4), lineWidth: 1.5))
@@ -142,7 +145,7 @@ struct ExerciseCard: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .accessibilityLabel(ex.name)
 
             if open {
@@ -192,7 +195,7 @@ struct SetRow: View {
                     .foregroundStyle(s.done ? Color.black : Color.primary)
                     .background(s.done ? Theme.green : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .accessibilityLabel(s.done ? "Set \(index + 1) done" : "Confirm set \(index + 1)")
         }
         .onAppear { load() }
@@ -254,7 +257,7 @@ struct CardioCard: View {
                 Text(data.done ? "Done" : "Done?").font(.caption.weight(.bold)).padding(.horizontal, 12).frame(height: 44)
                     .foregroundStyle(data.done ? Color.black : Color.primary)
                     .background(data.done ? Theme.green : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }.buttonStyle(.plain)
+            }.buttonStyle(PressableStyle())
         }
         .card()
         .onAppear { value = InputRules.format(data.actual) }
@@ -291,7 +294,9 @@ struct WeightSheet: View {
                     else { model.report(APIError.server("Enter a weight between 0 and 300 kg", status: 0)) }
                 }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 20)
                 if model.days[date]?.weight != nil {
-                    Button("Clear this weigh-in", role: .destructive) { Task { await model.saveWeight(date: date, kg: nil); dismiss() } }
+                    Button { Task { await model.saveWeight(date: date, kg: nil); dismiss() } } label: {
+                        Text("Clear this weigh-in").foregroundStyle(Theme.red).frame(maxWidth: .infinity).frame(height: 44)
+                    }.buttonStyle(PressableStyle())
                 }
                 Spacer()
             }

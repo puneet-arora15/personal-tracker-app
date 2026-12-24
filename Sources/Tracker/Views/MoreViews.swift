@@ -18,7 +18,7 @@ struct MoreView: View {
                 }
                 .listRowBackground(Theme.card)
                 Section {
-                    Button("Sign out", role: .destructive) { confirmSignOut = true }.frame(maxWidth: .infinity)
+                    ActionRow(title: "Sign out", icon: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmSignOut = true; return nil }
                 }
                 .listRowBackground(Theme.card)
             }
@@ -48,12 +48,12 @@ struct LogView: View {
         List {
             Section {
                 HStack {
-                    Button { shift(-7) } label: { Image(systemName: "chevron.left") }
+                    Button { shift(-7) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("Previous week")
                     Spacer()
-                    Text(rangeText).font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text(rangeText).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Color.primary)
                     Spacer()
-                    Button { shift(7) } label: { Image(systemName: "chevron.right") }.disabled(weekStart >= DateKey.weekStart(of: model.today))
-                }.buttonStyle(.borderless)
+                    Button { shift(7) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("Next week").disabled(weekStart >= DateKey.weekStart(of: model.today))
+                }.buttonStyle(PressableStyle()).foregroundStyle(Theme.accent)
                 Picker("Filter", selection: $filter) { ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
             }.listRowBackground(Theme.card)
             Section {
@@ -123,14 +123,23 @@ struct SettingsView: View {
                     if authStatus == .denied {
                         Label("Turned off in iOS Settings", systemImage: "bell.slash").foregroundStyle(Theme.amber)
                     } else if authStatus == .notDetermined {
-                        Button("Allow notifications") { Task { _ = await NotificationService.shared.requestPermission(); authStatus = await NotificationService.shared.authorizationStatus(); model.scheduleSync() } }
+                        ActionRow(title: "Allow notifications") {
+                            _ = await NotificationService.shared.requestPermission()
+                            authStatus = await NotificationService.shared.authorizationStatus()
+                            model.scheduleSync()
+                            return nil
+                        }
                     }
                     Toggle("Heads-up before each block", isOn: $notif.blockStarts)
                     Stepper("Lead time: \(notif.leadMinutes == 0 ? "at the start" : "\(notif.leadMinutes) min")", value: $notif.leadMinutes, in: 0...30, step: 5)
                     Toggle("Include blocks with nothing to tick", isOn: $notif.includeEmptyBlocks)
                     Toggle("Evening check-in", isOn: $notif.endOfDay)
                     if notif.endOfDay { DatePicker("Check-in time", selection: $reviewTime, displayedComponents: .hourAndMinute) }
-                    Button("Send a test notification") { Task { _ = await NotificationService.shared.requestPermission(); await NotificationService.shared.scheduleTest() } }
+                    ActionRow(title: "Send a test notification") {
+                        guard await NotificationService.shared.requestPermission() else { return .problem("Off in iOS Settings") }
+                        await NotificationService.shared.scheduleTest()
+                        return .done("Arrives in 5 seconds")
+                    }
                 } header: { Text("Notifications") } footer: {
                     Text("Planned on this phone from your schedule, so they work without a server push. They refresh whenever you open the app or tick something.")
                 }
@@ -140,14 +149,17 @@ struct SettingsView: View {
                     LabeledContent("iOS permission") { Text(ActivityAuthorizationInfo().areActivitiesEnabled ? "On" : "Off").foregroundStyle(ActivityAuthorizationInfo().areActivitiesEnabled ? Theme.green : Theme.amber) }
                     if let e = LiveActivityService.shared.lastError { Text(e).font(.caption).foregroundStyle(Theme.red).textSelection(.enabled) }
                     LabeledContent("Activity now") { Text(LiveActivityService.shared.lastSummary).lineLimit(1) }
-                    Button("Refresh now") { Task { await model.syncSystemSurfaces() } }
-                    Button("Test: 20 s rest timer") { model.startRest(label: "Test", seconds: 20) }
-                    Button("Diagnose Live Activity") { Task { report = await LiveActivityService.shared.diagnose() } }
+                    ActionRow(title: "Refresh now") {
+                        await model.syncSystemSurfaces()
+                        return LiveActivityService.shared.lastError == nil ? .done("Refreshed") : .problem("See the error above")
+                    }
+                    ActionRow(title: "Test: 20 s rest timer") { model.startRest(label: "Test", seconds: 20); return .done("Started") }
+                    ActionRow(title: "Diagnose Live Activity") { report = await LiveActivityService.shared.diagnose(); return .done("Report below") }
                     if !report.isEmpty {
                         Text(report).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                        Button("Copy report") { UIPasteboard.general.string = report }
+                        ActionRow(title: "Copy report") { UIPasteboard.general.string = report; return .done("Copied") }
                     }
-                    Button("Stop Live Activity", role: .destructive) { Task { await LiveActivityService.shared.end() } }
+                    ActionRow(title: "Stop Live Activity", role: .destructive) { await LiveActivityService.shared.end(); return .done("Stopped") }
                 } header: { Text("Dynamic Island") } footer: {
                     Text("To see it, start the test timer and then go to the Home Screen or lock the phone — iOS doesn't show an app's own activity in the island while you're inside that app. Shows what's on now with a live countdown. Starts when you open the app; it updates whenever the app gets to run (opening it, ticking items, the gym rest timer, notification buttons).")
                 }

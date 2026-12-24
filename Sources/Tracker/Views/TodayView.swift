@@ -92,10 +92,11 @@ struct WeekStrip: View {
                 Text(monthLabel(weekStart)).font(.system(.subheadline, design: .rounded, weight: .semibold)).foregroundStyle(Theme.dim)
                 Spacer()
                 if DateKey.weekStart(of: model.today) != weekStart || model.selectedDate != model.today {
-                    Button("Today") { model.selectedDate = model.today }
-                        .font(.footnote.weight(.bold))
-                        .padding(.horizontal, 14).frame(height: 36)
-                        .background(Theme.accent.opacity(0.15), in: Capsule())
+                    Button { model.selectedDate = model.today } label: {
+                        Text("Today").font(.footnote.weight(.bold)).foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 14).frame(height: 36)
+                            .background(Theme.accent.opacity(0.15), in: Capsule())
+                    }.buttonStyle(PressableStyle())
                 }
                 arrow("chevron.left", "Previous week", -7)
                 arrow("chevron.right", "Next week", 7)
@@ -113,8 +114,9 @@ struct WeekStrip: View {
 
     private func arrow(_ icon: String, _ label: String, _ days: Int) -> some View {
         Button { shift(days) } label: {
-            Image(systemName: icon).font(.footnote.weight(.bold)).frame(width: 36, height: 36).background(Theme.card, in: Circle())
+            Image(systemName: icon).font(.footnote.weight(.bold)).foregroundStyle(Theme.accent).frame(width: 36, height: 36).background(Theme.card, in: Circle())
         }
+        .buttonStyle(PressableStyle())
         .accessibilityLabel(label)
     }
 
@@ -147,7 +149,7 @@ struct DayChip: View {
             .background(selected ? Theme.accent : Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(isToday && !selected ? Theme.accent.opacity(0.5) : Theme.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityLabel("\(label) \(Int(key.suffix(2)) ?? 0)\(badminton ? ", badminton" : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -215,7 +217,8 @@ struct NowCard: View {
                 if open3.count > 3 || open3.isEmpty {
                     Button { open(b.id) } label: {
                         Text(open3.isEmpty ? "All done · details" : "+\(open3.count - 3) more").font(.subheadline.weight(.semibold))
-                    }
+                            .foregroundStyle(Theme.accent).frame(maxWidth: .infinity, alignment: .leading).frame(height: 40)
+                    }.buttonStyle(PressableStyle())
                 }
             }
             if let next = plan.next(after: seg.start), next.id != seg.id {
@@ -234,6 +237,10 @@ struct NowCard: View {
     }
 
     private func upcoming(_ seg: Segment) -> some View {
+        Button { open(seg.block.id) } label: { upcomingCard(seg) }.buttonStyle(PressableStyle())
+    }
+
+    private func upcomingCard(_ seg: Segment) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Chip(text: "UP NEXT", color: Theme.blue)
             HStack(spacing: 12) {
@@ -247,7 +254,6 @@ struct NowCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(fill: Theme.cardRaised)
-        .onTapGesture { open(seg.block.id) }
     }
 }
 
@@ -283,7 +289,7 @@ struct SummaryCard: View {
                         Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Theme.blue)
                             .frame(width: 36, height: 36).background(Theme.blue.opacity(0.16), in: Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                     .accessibilityLabel("Add water")
                 }
                 Button { showWeight = true } label: {
@@ -295,7 +301,7 @@ struct SummaryCard: View {
                         Spacer()
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.dim).frame(width: 36)
                     }
-                }.buttonStyle(.plain)
+                }.buttonStyle(PressableStyle())
             }
         }
         .card()
@@ -320,7 +326,8 @@ struct PlannedTodos: View {
                 SectionLabel(text: "Planned")
                 ForEach(overdue + todos) { t in
                     HStack(spacing: 12) {
-                        Button { Task { await model.updateTodo(t, done: true) } } label: { TickBox(done: false, color: Theme.accent) }.buttonStyle(.plain)
+                        Button { Task { await model.updateTodo(t, done: true) } } label: { TickBox(done: false, color: Theme.accent).frame(width: 32, height: 44) }.buttonStyle(PressableStyle())
+                            .accessibilityLabel("Mark \(t.title) done")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.subheadline.weight(.medium))
                             if t.isOverdue(today: model.today) { Text("Overdue · \(t.due ?? "")").font(.caption).foregroundStyle(Theme.red) }
@@ -395,7 +402,7 @@ struct BlockRow: View {
                     .padding(.bottom, 8)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityLabel("\(b.title), \(b.label)")
     }
 
@@ -458,7 +465,7 @@ struct ItemRow: View {
             .padding(.vertical, compact ? 6 : 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .disabled(item.isReadonly)
         .accessibilityLabel(item.label)
         .accessibilityValue(done ? "done" : "not done")

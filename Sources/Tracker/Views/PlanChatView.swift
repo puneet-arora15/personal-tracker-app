@@ -90,7 +90,7 @@ struct PlanChatView: View {
                         .padding(.horizontal, 14).frame(height: 36)
                         .background(planDate == key ? Theme.accent : Theme.card, in: Capsule())
                         .foregroundStyle(planDate == key ? Color.black : Color.primary)
-                }.buttonStyle(.plain)
+                }.buttonStyle(PressableStyle())
             }
             DatePicker("", selection: dateBinding, displayedComponents: .date).labelsHidden()
             Spacer()
@@ -124,7 +124,7 @@ struct PlanChatView: View {
                         .padding(.horizontal, 14).padding(.vertical, 13)
                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(PressableStyle())
                 }
             }
             if !model.supportsPlanChat {
