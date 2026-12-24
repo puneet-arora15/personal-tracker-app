@@ -29,14 +29,14 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     func authorizationStatus() async -> UNAuthorizationStatus { await center.notificationSettings().authorizationStatus }
 
-    /// Replaces the planned notifications with [planned]. Snoozed ones stay unless [keepSnoozed] is false.
-    func replaceAll(with planned: [PlannedNotification], keepSnoozed: Bool = true) async {
-        if keepSnoozed {
-            let pending = await center.pendingNotificationRequests()
-            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter(BackgroundRefresh.isReplannable))
-        } else {
-            center.removeAllPendingNotificationRequests()
-        }
+    /// Everything, snoozed ones included.
+    func removeAll() { center.removeAllPendingNotificationRequests() }
+
+    /// Replaces the planned notifications with [planned]; see `BackgroundRefresh.obsolete` for what stays.
+    func replan(with planned: [PlannedNotification], unloadedDays: Set<String>) async {
+        let pending = await center.pendingNotificationRequests().map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers:
+            BackgroundRefresh.obsolete(pending: pending, planned: planned.map(\.id), unloadedDays: unloadedDays))
         let status = await authorizationStatus()
         guard status == .authorized || status == .provisional else { return }
         for n in planned {

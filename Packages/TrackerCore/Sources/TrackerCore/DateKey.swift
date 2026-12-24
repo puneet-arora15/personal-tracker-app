@@ -34,6 +34,12 @@ public enum DateKey {
         return string(from: r, calendar: calendar)
     }
 
+    /// The day to show when the app is opened. Someone who was on "today" moves on to the new day;
+    /// a day they picked themselves stays.
+    public static func dayToShow(selected: String, lastToday: String, today: String) -> String {
+        selected == lastToday ? today : selected
+    }
+
     /// Monday = 0 … Sunday = 6, the tracker's convention.
     public static func dow(_ key: String, calendar: Calendar = .current) -> Int {
         guard let d = date(from: key, calendar: calendar) else { return 0 }

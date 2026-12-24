@@ -24,6 +24,16 @@ public struct PlannedNotification: Hashable, Identifiable, Sendable {
     public var blockID: String?
     /// Items still unticked when this was planned, so a "Done" action can tick them without a round trip.
     public var pendingItems: [Item]
+
+    static func blockID(_ day: String, _ block: String) -> String { "blk|\(day)|\(block)" }
+    static func reviewID(_ day: String) -> String { "review|\(day)" }
+
+    /// The schedule day in an id made by the planner; nil for any other id.
+    static func day(ofID id: String) -> String? {
+        let parts = id.split(separator: "|")
+        guard parts.count >= 2, parts[0] == "blk" || parts[0] == "review" else { return nil }
+        return String(parts[1])
+    }
 }
 
 public struct NotificationDay: Sendable {
@@ -60,7 +70,7 @@ public enum NotificationPlanner {
                     let fire = seg.start.addingTimeInterval(-Double(settings.leadMinutes) * 60)
                     guard fire > now else { continue }
                     out.append(PlannedNotification(
-                        id: "blk|\(plan.date)|\(b.id)", kind: .blockStart, fire: fire,
+                        id: PlannedNotification.blockID(plan.date, b.id), kind: .blockStart, fire: fire,
                         title: settings.leadMinutes > 0 ? "\(b.displayTitle) in \(settings.leadMinutes) min" : b.displayTitle,
                         body: b.isMidnightClose ? "Time for bed." : body(for: b, pending: pending), date: plan.date, dow: dow, blockID: b.id, pendingItems: pending))
                 }
@@ -71,7 +81,7 @@ public enum NotificationPlanner {
                 let p = dayProgress(blocks: plan.blocks, plans: day.plans, checks: day.checks, gym: day.gym)
                 let left = p.total - p.done
                 out.append(PlannedNotification(
-                    id: "review|\(plan.date)", kind: .dayReview, fire: fire, title: "Day check-in",
+                    id: PlannedNotification.reviewID(plan.date), kind: .dayReview, fire: fire, title: "Day check-in",
                     body: left > 0 ? "\(p.done) of \(p.total) done · \(left) left. Tap to catch up." : "Everything ticked off. Nice.",
                     date: plan.date, dow: dow, blockID: nil, pendingItems: []))
             }

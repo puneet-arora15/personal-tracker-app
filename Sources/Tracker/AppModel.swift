@@ -41,7 +41,7 @@ final class AppModel {
     private(set) var api: TrackerAPI?
     var capabilities: TrackerAPI.Capabilities?
     var plans: [String: GymPlan] = [:]
-    var days: [String: DayData] = [:]
+    var days: [String: DayData] = [:] { didSet { changes += 1 } }
     var todos: [Todo] = []
     var todoSections: [TodoSection] = []
     var weightHistory: [WeightPoint] = []
@@ -71,9 +71,14 @@ final class AppModel {
     // MARK: lifecycle
 
     @ObservationIgnored private var started = false
+    /// "Today" when the app was last opened, or when iOS launched it.
+    @ObservationIgnored private var lastToday = DateKey.string(from: Date())
+    /// Goes up whenever `days` changes, so a background refresh can tell that what it was loading is out of date.
+    @ObservationIgnored private var changes = 0
 
     func start() async {
         started = true
+        showCurrentDay()
         loadSettings()
         NotificationService.shared.setUp()
         await syncLiveActivity()   // clears one left over from an earlier run
@@ -91,6 +96,7 @@ final class AppModel {
             rebuildAPI()
         }
         guard let api else { return }
+        let changesBefore = changes
         do {
             let gymPlans = try await api.gymPlans()
             var fresh: [String: DayData] = [:]
@@ -102,6 +108,7 @@ final class AppModel {
                 let (blocks, checks, gym) = try await (b, c, g)
                 fresh[key] = DayData(blocks: blocks, checks: checks, gym: gym, weight: days[key]?.weight)
             }
+            guard changes == changesBefore else { return }   // ticked, reloaded or signed out meanwhile: that is newer
             plans = gymPlans
             days.merge(fresh) { _, new in new }
         } catch {
@@ -142,7 +149,7 @@ final class AppModel {
         capabilities = nil
         plans = [:]; days = [:]; todos = []; todoSections = []; weightHistory = []; badminton = [:]
         stopRest()
-        await NotificationService.shared.replaceAll(with: [], keepSnoozed: false)
+        NotificationService.shared.removeAll()
         await syncSystemSurfaces()
     }
 
@@ -183,10 +190,15 @@ final class AppModel {
     /// Called whenever the app becomes active.
     func didBecomeActive() async {
         guard started else { return }
+        showCurrentDay()
         await syncLiveActivity()   // a rest that ended while the app was suspended goes before the network calls
-        if selectedDate < today && !days.keys.contains(selectedDate) { selectedDate = today }
         await refreshAll()
         startTicker()
+    }
+
+    private func showCurrentDay() {
+        selectedDate = DateKey.dayToShow(selected: selectedDate, lastToday: lastToday, today: today)
+        lastToday = today
     }
 
     private func startTicker() {
@@ -235,15 +247,23 @@ final class AppModel {
         weightHistory = (try? await api.weightHistory(from: DateKey.adding(days: -29, to: date, calendar: calendar), days: 30)) ?? weightHistory
     }
 
-    /// Tomorrow and the day after, so their notifications can be planned.
+    /// Tomorrow and the day after, so their notifications can be planned. Read again every time: a copy from a
+    /// background refresh can be hours old.
     func loadAhead() async {
         guard let api else { return }
         for offset in 1...2 {
             let key = DateKey.adding(days: offset, to: today, calendar: calendar)
-            guard days[key] == nil else { continue }
+            guard key != selectedDate else { continue }   // just loaded
+            let before = days[key]
             async let b = api.schedule(date: key)
             async let c = api.checks(date: key)
-            if let (blocks, checks) = try? await (b, c) { days[key] = DayData(blocks: blocks, checks: checks) }
+            // Skipped if the day was edited meanwhile: what was read may be older than the edit.
+            if let (blocks, checks) = try? await (b, c), days[key]?.checks == before?.checks, days[key]?.blocks == before?.blocks {
+                var day = days[key] ?? DayData()
+                day.blocks = blocks
+                day.checks = checks
+                days[key] = day
+            }
         }
     }
 
@@ -535,14 +555,17 @@ final class AppModel {
     private func replanNotifications() async {
         let now = Date()
         var nd: [NotificationDay] = []
+        var unloaded: Set<String> = []
         for offset in 0...2 {
             let key = DateKey.adding(days: offset, to: today, calendar: calendar)
             if let d = days[key] {
                 nd.append(NotificationDay(plan: DayPlan(date: key, blocks: d.blocks, calendar: calendar), checks: d.checks, plans: plans, gym: d.gym))
+            } else if notificationSettings.enabled {
+                unloaded.insert(key)
             }
         }
         if configured {
-            await NotificationService.shared.replaceAll(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings))
+            await NotificationService.shared.replan(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings), unloadedDays: unloaded)
         }
     }
 
