@@ -46,6 +46,8 @@ struct PlanChatView: View {
                         .padding(16)
                     }
                     .scrollDismissesKeyboard(.interactively)
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = false }
                     .onChange(of: messages.count) { _, _ in
                         if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                     }
@@ -56,6 +58,13 @@ struct PlanChatView: View {
             .navigationTitle("Plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // The keyboard covers the tab bar, so typing needs an obvious way back to it.
+                ToolbarItem(placement: .topBarLeading) {
+                    if focused {
+                        Button { focused = false } label: { Label("Back", systemImage: "chevron.left").labelStyle(.titleAndIcon) }
+                            .accessibilityHint("Closes the keyboard")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     if !messages.isEmpty { Button { messages = [] } label: { Image(systemName: "trash") } }
                 }
@@ -144,6 +153,7 @@ struct PlanChatView: View {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !sending else { return }
         input = ""
+        focused = false
         Task { await send(text) }
     }
 
