@@ -90,15 +90,9 @@ struct SignInView: View {
 
     private var signInButton: some View {
         Button { Task { await submit() } } label: {
-            ZStack {
-                if busy { ProgressView().tint(.black) } else { Text("Sign in").font(.headline) }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .foregroundStyle(.black)
-            .background(Theme.accent.opacity(canSubmit || busy ? 1 : 0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if busy { ProgressView().tint(.black) } else { Text("Sign in") }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PrimaryButtonStyle())
         .disabled(!canSubmit)
     }
 
@@ -108,10 +102,7 @@ struct SignInView: View {
             Image(systemName: icon).foregroundStyle(focus == id ? Theme.accent : Theme.dim).frame(width: 22)
             content()
         }
-        .padding(.horizontal, 14)
-        .frame(height: 52)
-        .background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(focus == id ? Theme.accent : Theme.line, lineWidth: 1))
+        .inputBox(focused: focus == id)
     }
 
     private func submit() async {
@@ -153,6 +144,7 @@ struct DevicesView: View {
             } footer: {
                 Text("Revoking takes effect straight away.")
             }
+            .listRowBackground(Theme.card)
 
             Section {
                 Button("New Siri key") { Task { await create("Siri") } }
@@ -164,6 +156,7 @@ struct DevicesView: View {
             } footer: {
                 Text(newKey == nil ? "These keys can only add to-dos." : "Copy the key now. It is not shown again.")
             }
+            .listRowBackground(Theme.card)
         }
         .scrollContentBackground(.hidden)
         .screenBackground()
@@ -174,9 +167,10 @@ struct DevicesView: View {
     }
 
     private func row(_ device: Device) -> some View {
-        HStack {
+        HStack(spacing: 14) {
+            Image(systemName: device.isPhone ? "iphone" : "waveform").font(.title3).foregroundStyle(Theme.accent).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(device.name)
+                Text(device.name).fontWeight(.medium)
                 Text("\(device.isPhone ? "Full access" : "Can only add to-dos") · last used \(device.lastUsedDay)").font(.caption).foregroundStyle(Theme.dim)
             }
             Spacer()

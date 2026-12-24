@@ -55,12 +55,16 @@ struct TasksView: View {
         }
     }
 
-    @ViewBuilder private func section(_ title: String, _ todos: [Todo], tint: Color = Theme.dim) -> some View {
+    @ViewBuilder private func section(_ title: String, _ todos: [Todo], tint: Color = .primary) -> some View {
         if !todos.isEmpty {
             Section {
                 ForEach(todos) { row($0) }
             } header: {
-                Text(title.uppercased()).font(.system(size: 11, weight: .semibold, design: .rounded)).tracking(1.4).foregroundStyle(tint)
+                HStack {
+                    SectionLabel(text: title, color: tint)
+                    Spacer()
+                    Text("\(todos.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
+                }
             }
             .listRowBackground(Theme.card)
         }
@@ -74,8 +78,9 @@ struct TasksView: View {
                 if let due = t.due { Text(dueText(due, overdue: t.isOverdue(today: model.today))).font(.caption).foregroundStyle(t.isOverdue(today: model.today) ? Theme.red : Theme.dim) }
             }
             Spacer()
-            if t.priority == "high" { Image(systemName: "exclamationmark").foregroundStyle(Theme.red) }
+            if t.priority == "high" { Image(systemName: "flag.fill").font(.footnote).foregroundStyle(Theme.red).accessibilityLabel("High priority") }
         }
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture { editing = .edit(t) }
         .swipeActions { Button(role: .destructive) { Task { await model.deleteTodo(t) } } label: { Label("Delete", systemImage: "trash") } }
@@ -101,12 +106,19 @@ struct TodoEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("What needs doing?", text: $title)
-                Toggle("Due date", isOn: $hasDue.animation())
-                if hasDue { DatePicker("Due", selection: $due, displayedComponents: .date) }
-                Picker("Priority", selection: $priority) {
-                    Text("Low").tag("low"); Text("Normal").tag("normal"); Text("High").tag("high")
-                }.pickerStyle(.segmented)
+                Group {
+                    Section { TextField("What needs doing?", text: $title).font(.headline) }
+                    Section {
+                        Toggle("Due date", isOn: $hasDue.animation())
+                        if hasDue { DatePicker("Due", selection: $due, displayedComponents: .date) }
+                    }
+                    Section("Priority") {
+                        Picker("Priority", selection: $priority) {
+                            Text("Low").tag("low"); Text("Normal").tag("normal"); Text("High").tag("high")
+                        }.pickerStyle(.segmented)
+                    }
+                }
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .screenBackground()
@@ -114,7 +126,7 @@ struct TodoEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Save") { Task { await save(); dismiss() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty) }
+                ToolbarItem(placement: .topBarTrailing) { Button("Save") { Task { await save(); dismiss() } }.fontWeight(.semibold).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
             .onAppear {
                 guard let t = todo else { return }

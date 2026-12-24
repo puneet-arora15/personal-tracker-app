@@ -13,7 +13,9 @@ enum Theme {
     static let amber = Color(red: 1.0, green: 0.70, blue: 0.28)        // #FFB347
     static let purple = Color(red: 0.77, green: 0.50, blue: 1.0)       // #C47FFF
     static let red = Color(red: 1.0, green: 0.28, blue: 0.28)          // #FF4747
-    static let dim = Color.white.opacity(0.5)
+    static let dim = Color.white.opacity(0.6)
+    /// Corner radius of fields, buttons and tiles. Cards use 20.
+    static let radius: CGFloat = 14
 
     static func typeColor(_ type: String) -> Color {
         switch type {
@@ -40,14 +42,89 @@ extension View {
     }
 }
 
-/// Small caps section label.
+extension View {
+    /// The rounded box behind every text field. It lights up while the field has the keyboard.
+    func inputBox(focused: Bool = false, height: CGFloat? = 52) -> some View {
+        self.padding(.horizontal, 14)
+            .frame(height: height)
+            .background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(focused ? Theme.accent : Theme.line, lineWidth: 1))
+    }
+}
+
+/// The main action on a screen: full width, lime.
+struct PrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { FilledButton(configuration: configuration, fill: Theme.accent, text: .black) }
+}
+
+/// A quieter action, beside or below a primary one.
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { FilledButton(configuration: configuration, fill: Theme.cardRaised, text: .white) }
+}
+
+private struct FilledButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let configuration: ButtonStyleConfiguration
+    let fill: Color
+    let text: Color
+
+    var body: some View {
+        configuration.label
+            .font(.headline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .foregroundStyle(text)
+            .background(fill, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Heading above a card or a group of cards.
 struct SectionLabel: View {
     let text: String
+    var color: Color = .primary
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .tracking(1.4)
-            .foregroundStyle(Theme.dim)
+        Text(text)
+            .font(.system(.headline, design: .rounded))
+            .foregroundStyle(color)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// An emoji on a rounded tile, used wherever a block is shown.
+struct EmojiTile: View {
+    let emoji: String
+    var size: CGFloat = 40
+    var body: some View {
+        Text(emoji)
+            .font(.system(size: size * 0.5))
+            .frame(width: size, height: size)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A menu row with a coloured icon, like the ones in iOS Settings.
+struct IconLabel: View {
+    let title: String
+    let icon: String
+    let color: Color
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(width: 30, height: 30)
+                .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title).foregroundStyle(Color.primary)
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -56,8 +133,8 @@ struct Chip: View {
     var color: Color = Theme.accent
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .padding(.horizontal, 8).padding(.vertical, 3)
+            .font(.system(.caption2, design: .rounded, weight: .bold))
+            .padding(.horizontal, 9).padding(.vertical, 4)
             .foregroundStyle(color)
             .background(color.opacity(0.14), in: Capsule())
     }

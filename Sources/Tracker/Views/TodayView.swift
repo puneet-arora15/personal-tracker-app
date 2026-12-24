@@ -13,12 +13,12 @@ struct TodayView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 20) {
                     WeekStrip()
                     if let plan = model.plan(for: model.selectedDate) {
                         let isToday = model.selectedDate == model.today
                         TimelineView(.periodic(from: .now, by: 20)) { ctx in
-                            VStack(spacing: 16) {
+                            VStack(spacing: 20) {
                                 if isToday { NowCard(plan: plan, now: ctx.date) { openBlock = BlockRef(date: model.selectedDate, blockID: $0) } }
                                 SummaryCard(showWeight: $showWeight)
                                 PlannedTodos()
@@ -89,16 +89,16 @@ struct WeekStrip: View {
         let badminton = model.badminton[weekStart] ?? []
         VStack(spacing: 10) {
             HStack {
-                Button { shift(-7) } label: { Image(systemName: "chevron.left") }
-                Text(monthLabel(weekStart)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim)
-                Button { shift(7) } label: { Image(systemName: "chevron.right") }
+                Text(monthLabel(weekStart)).font(.system(.subheadline, design: .rounded, weight: .semibold)).foregroundStyle(Theme.dim)
                 Spacer()
                 if DateKey.weekStart(of: model.today) != weekStart || model.selectedDate != model.today {
                     Button("Today") { model.selectedDate = model.today }
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .font(.footnote.weight(.bold))
+                        .padding(.horizontal, 14).frame(height: 36)
                         .background(Theme.accent.opacity(0.15), in: Capsule())
                 }
+                arrow("chevron.left", "Previous week", -7)
+                arrow("chevron.right", "Next week", 7)
             }
             HStack(spacing: 6) {
                 ForEach(0..<7, id: \.self) { i in
@@ -109,6 +109,13 @@ struct WeekStrip: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    private func arrow(_ icon: String, _ label: String, _ days: Int) -> some View {
+        Button { shift(days) } label: {
+            Image(systemName: icon).font(.footnote.weight(.bold)).frame(width: 36, height: 36).background(Theme.card, in: Circle())
+        }
+        .accessibilityLabel(label)
     }
 
     private func shift(_ days: Int) { model.selectedDate = DateKey.adding(days: days, to: model.selectedDate) }
@@ -130,18 +137,19 @@ struct DayChip: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Text(label).font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(0.8)
-                Text(String(Int(key.suffix(2)) ?? 0)).font(.system(size: 17, weight: .semibold, design: .rounded))
+                Text(label).font(.system(.caption2, design: .rounded, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7).opacity(selected ? 0.7 : 0.6)
+                Text(String(Int(key.suffix(2)) ?? 0)).font(.system(.title3, design: .rounded, weight: .bold))
                 Text(badminton ? "🏸" : " ").font(.system(size: 9))
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
             .foregroundStyle(selected ? Color.black : (isToday ? Theme.accent : Color.primary))
             .background(selected ? Theme.accent : Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(isToday && !selected ? Theme.accent.opacity(0.5) : Theme.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(label) \(Int(key.suffix(2)) ?? 0)")
+        .accessibilityLabel("\(label) \(Int(key.suffix(2)) ?? 0)\(badminton ? ", badminton" : "")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -181,14 +189,14 @@ struct NowCard: View {
                         .font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
                 }
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text(b.emoji).font(.system(size: 34))
+            HStack(spacing: 14) {
+                EmojiTile(emoji: b.emoji, size: 52)
                 Text(b.title).font(.system(.title2, design: .rounded, weight: .bold)).lineLimit(2)
                 Spacer()
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(timerInterval: seg.start...max(seg.end, seg.start.addingTimeInterval(1)), countsDown: true)
-                    .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                    .font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(Theme.accent)
                 Text("left").font(.subheadline).foregroundStyle(Theme.dim)
             }
@@ -198,8 +206,8 @@ struct NowCard: View {
 
             if b.isGym {
                 Button { open(b.id) } label: {
-                    Label("Log workout", systemImage: "figure.strengthtraining.traditional").font(.headline).frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                    Label("Log workout", systemImage: "figure.strengthtraining.traditional")
+                }.buttonStyle(PrimaryButtonStyle())
             } else {
                 VStack(spacing: 6) {
                     ForEach(open3.prefix(3)) { item in ItemRow(date: plan.date, item: item, compact: true) }
@@ -228,7 +236,10 @@ struct NowCard: View {
     private func upcoming(_ seg: Segment) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Chip(text: "UP NEXT", color: Theme.blue)
-            Text("\(seg.block.emoji) \(seg.block.title)").font(.system(.title3, design: .rounded, weight: .bold))
+            HStack(spacing: 12) {
+                EmojiTile(emoji: seg.block.emoji, size: 44)
+                Text(seg.block.title).font(.system(.title3, design: .rounded, weight: .bold))
+            }
             HStack(spacing: 6) {
                 Text("starts in").foregroundStyle(Theme.dim)
                 Text(timerInterval: now...max(seg.start, now.addingTimeInterval(1)), countsDown: true).monospacedDigit().foregroundStyle(Theme.blue)
@@ -258,7 +269,7 @@ struct SummaryCard: View {
                     Text("done").font(.caption2).foregroundStyle(Theme.dim)
                 }
             }
-            .frame(width: 84, height: 84)
+            .frame(width: 96, height: 96)
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -268,8 +279,12 @@ struct SummaryCard: View {
                 HStack {
                     Label(waterText(p), systemImage: "drop.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.blue)
                     Spacer()
-                    Button { Task { await model.quickWater(date: date) } } label: { Text("+ water").font(.caption.weight(.bold)) }
-                        .buttonStyle(.bordered).tint(Theme.blue)
+                    Button { Task { await model.quickWater(date: date) } } label: {
+                        Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Theme.blue)
+                            .frame(width: 36, height: 36).background(Theme.blue.opacity(0.16), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add water")
                 }
                 Button { showWeight = true } label: {
                     HStack {
@@ -278,6 +293,7 @@ struct SummaryCard: View {
                             Text("avg \(String(format: "%.1f", avg))").font(.caption).foregroundStyle(Theme.dim)
                         }
                         Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.dim).frame(width: 36)
                     }
                 }.buttonStyle(.plain)
             }
@@ -310,7 +326,7 @@ struct PlannedTodos: View {
                             if t.isOverdue(today: model.today) { Text("Overdue · \(t.due ?? "")").font(.caption).foregroundStyle(Theme.red) }
                         }
                         Spacer()
-                        if t.priority == "high" { Image(systemName: "exclamationmark").foregroundStyle(Theme.red) }
+                        if t.priority == "high" { Image(systemName: "flag.fill").font(.footnote).foregroundStyle(Theme.red).accessibilityLabel("High priority") }
                     }
                 }
             }
@@ -330,7 +346,7 @@ struct BlockTimeline: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SectionLabel(text: "Schedule").padding(.bottom, 6)
+            SectionLabel(text: "Schedule").padding(.bottom, 8)
             ForEach(plan.segments.filter { !$0.block.isBookend }) { seg in
                 BlockRow(seg: seg, date: plan.date, now: now, isLast: seg.id == plan.segments.last?.id) { open(seg.block.id) }
             }
@@ -362,36 +378,43 @@ struct BlockRow: View {
         Button(action: tap) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 0) {
-                    Text(startText(b)).font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Text(startText(b)).font(.system(.caption2, design: .rounded, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(status == .current ? Theme.accent : Theme.dim)
-                        .frame(width: 56, alignment: .trailing)
+                        .frame(width: 54, alignment: .trailing).padding(.top, 14)
                 }
                 VStack(spacing: 0) {
-                    Circle().fill(dotColor(complete)).frame(width: 10, height: 10).padding(.top, 5)
+                    Circle().fill(dotColor(complete)).frame(width: 10, height: 10).padding(.top, 16)
                     if !isLast { Rectangle().fill(Theme.line).frame(width: 2).frame(maxHeight: .infinity) }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("\(b.emoji) \(b.title)").font(.subheadline.weight(.semibold)).lineLimit(2)
-                        Spacer()
-                        if c.total > 0 {
-                            Text(complete ? "✓" : "\(c.done)/\(c.total)").font(.caption.weight(.bold).monospacedDigit())
-                                .foregroundStyle(complete ? Theme.green : Theme.dim)
-                        }
-                    }
-                    Text(b.label).font(.caption).foregroundStyle(Theme.dim)
-                    if !b.note.isEmpty && status != .past { Text(b.note).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(status == .current ? Theme.cardRaised : Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(status == .current ? Theme.accent.opacity(0.5) : Theme.line, lineWidth: 1))
-                .opacity(status == .past && complete ? 0.55 : 1)
-                .padding(.bottom, 8)
+                details(b, done: c.done, total: c.total)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(status == .current ? Theme.cardRaised : Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(status == .current ? Theme.accent.opacity(0.5) : Theme.line, lineWidth: 1))
+                    .opacity(status == .past && complete ? 0.55 : 1)
+                    .padding(.bottom, 8)
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(b.title), \(b.label)")
+    }
+
+    private func details(_ b: Block, done: Int, total: Int) -> some View {
+        HStack(spacing: 12) {
+            EmojiTile(emoji: b.emoji, size: 38)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(b.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(b.label).font(.caption).foregroundStyle(Theme.dim)
+                if !b.note.isEmpty && status != .past { Text(b.note).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 4)
+            if total > 0 && done == total {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green)
+            } else if total > 0 {
+                Text("\(done)/\(total)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(Theme.dim)
+            }
+        }
     }
 
     private func startText(_ b: Block) -> String {
@@ -432,7 +455,7 @@ struct ItemRow: View {
                 if let m = item.macro { Text(m).font(.caption2.monospacedDigit()).foregroundStyle(Theme.dim) }
                 if done, let ts = state?.timestamp, !ts.isEmpty { Text(ts).font(.caption2.monospacedDigit()).foregroundStyle(tint) }
             }
-            .padding(.vertical, compact ? 2 : 6)
+            .padding(.vertical, compact ? 6 : 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

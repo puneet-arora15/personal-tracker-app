@@ -11,7 +11,7 @@ struct InsightsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 28) {
                     Picker("Range", selection: $days) { ForEach(ranges, id: \.1) { Text($0.0).tag($0.1) } }.pickerStyle(.segmented)
                     if let s = stats { content(s) }
                     else if let failed { ContentUnavailableView("Couldn't load", systemImage: "wifi.exclamationmark", description: Text(failed)) }
@@ -44,7 +44,7 @@ struct InsightsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(text: "Recent PRs")
                     ForEach(Array(s.strength.recentPRs.enumerated()), id: \.offset) { _, p in
-                        HStack { Text("🏆 \(p.exercise)").font(.subheadline); Spacer()
+                        HStack { Label { Text(p.exercise) } icon: { Image(systemName: "trophy.fill").foregroundStyle(Theme.accent) }.font(.subheadline); Spacer()
                             Text("\(p.reps) × \(InputRules.format(p.weight))\(p.unit)").font(.caption.monospacedDigit()).foregroundStyle(Theme.dim) }
                     }
                 }.card()
@@ -70,23 +70,25 @@ struct InsightsView: View {
             if let latest = s.weight.latest {
                 tiles([(InputRules.format(latest.weight), "Latest kg"), (s.weight.start.map { InputRules.format($0.weight) } ?? "—", "Start kg"),
                        (s.weight.change.map { ($0 > 0 ? "+" : "") + InputRules.format($0) } ?? "—", "Change kg")])
-                if s.weight.series.count >= 2 { Sparkline(values: s.weight.series.map(\.weight)).frame(height: 80).card() }
+                if s.weight.series.count >= 2 { Sparkline(values: s.weight.series.map(\.weight)).frame(height: 110).card() }
             } else { Text("No weigh-ins yet.").foregroundStyle(Theme.dim) }
         }
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ body: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) { SectionLabel(text: title); body() }.frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 12) { Text(title).font(.system(.title2, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader); body() }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tiles(_ items: [(String, String)]) -> some View {
         HStack(spacing: 8) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, t in
                 VStack(spacing: 4) {
-                    Text(t.0).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
-                    Text(t.1.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.8).foregroundStyle(Theme.dim)
+                    Text(t.0).font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    Text(t.1).font(.caption).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 12).background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
             }
         }
     }
@@ -94,7 +96,7 @@ struct InsightsView: View {
     private func bars(_ title: String, _ points: [(String, Double)]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: title)
-            BarChart(points: points).frame(height: 90)
+            BarChart(points: points).frame(height: 130)
         }.card()
     }
 }
@@ -108,11 +110,11 @@ struct BarChart: View {
                 VStack(spacing: 4) {
                     GeometryReader { geo in
                         VStack { Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(p.1 > 0 ? Theme.accent : Theme.line)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(p.1 > 0 ? Theme.accent : Theme.line)
                                 .frame(height: max(3, geo.size.height * p.1 / maxV))
                         }
                     }
-                    Text(p.0).font(.system(size: 8, weight: .medium).monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(1)
+                    Text(p.0).font(.caption2.monospacedDigit()).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.5)
                 }
             }
         }
