@@ -5,15 +5,24 @@ import UIKit
 import UserNotifications
 
 struct MoreView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         NavigationStack {
             List {
                 NavigationLink { LogView() } label: { Label("Activity log", systemImage: "list.bullet.rectangle") }
                 NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") }
+                if model.signedIn {
+                    NavigationLink { DevicesView() } label: { Label("Devices", systemImage: "iphone") }
+                    Button { Task { await model.signOut() } } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
+                } else {
+                    NavigationLink { SignInView() } label: { Label("Sign in", systemImage: "person.crop.circle") }
+                }
             }
             .scrollContentBackground(.hidden)
             .screenBackground()
             .navigationTitle("More")
+            .errorBanner()
         }
     }
 }
@@ -100,10 +109,14 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Server") {
-                TextField("https://tracker.example.com", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("API key", text: $key)
-                Button { Task { connecting = true; await model.saveConnection(url: url, key: key); connecting = false } } label: {
-                    HStack { Text("Save & connect"); if connecting { Spacer(); ProgressView() } }
+                if model.signedIn {
+                    LabeledContent("Account") { Text("Signed in").foregroundStyle(Theme.green) }
+                } else {
+                    TextField("https://tracker.example.com", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("API key", text: $key)
+                    Button { Task { connecting = true; await model.saveConnection(url: url, key: key); connecting = false } } label: {
+                        HStack { Text("Save & connect"); if connecting { Spacer(); ProgressView() } }
+                    }
                 }
                 capability("Planning chat", model.supportsPlanChat)
                 capability("Apply changes on the server", model.supportsPlanApply)
@@ -164,39 +177,5 @@ struct SettingsView: View {
 
     private func capability(_ name: String, _ on: Bool) -> some View {
         LabeledContent(name) { Image(systemName: on ? "checkmark.circle.fill" : "minus.circle").foregroundStyle(on ? Theme.green : Theme.dim) }
-    }
-}
-
-// MARK: - First run
-
-struct SetupView: View {
-    @Environment(AppModel.self) private var model
-    @State private var url = ""
-    @State private var key = ""
-    @State private var busy = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Spacer()
-            Text("Tracker").font(.system(size: 44, weight: .bold, design: .rounded))
-            Text("Connect to your tracker server.").foregroundStyle(Theme.dim)
-            VStack(spacing: 12) {
-                TextField("https://tracker.example.com", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(14).background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                SecureField("API key (TODO_API_KEY)", text: $key)
-                    .padding(14).background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            Button {
-                Task { busy = true; await model.saveConnection(url: url, key: key); busy = false }
-            } label: {
-                HStack { if busy { ProgressView().tint(.black) }; Text("Connect").fontWeight(.bold) }.frame(maxWidth: .infinity).frame(height: 48)
-            }
-            .buttonStyle(.borderedProminent).foregroundStyle(.black).disabled(url.isEmpty || key.isEmpty || busy)
-            Spacer()
-        }
-        .padding(24)
-        .screenBackground()
-        .onAppear { url = model.baseURL }
-        .errorBanner()
     }
 }
