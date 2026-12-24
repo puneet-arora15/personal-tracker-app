@@ -121,6 +121,47 @@ final class ReminderImportTests: XCTestCase {
         XCTAssertEqual(out.sent, [])
     }
 
+    // MARK: removing
+
+    func dated(_ due: DateComponents? = nil, alarms: [Date] = [], keep: Bool = false) -> ImportableReminder {
+        ImportableReminder(sharedID: "a", localID: "local-a", title: "Call mum", due: due, alarms: alarms, keep: keep, calendar: london)
+    }
+
+    func testAReminderIsKeptUntilItsAlertHasPassed() {
+        XCTAssertEqual(dated().removableFrom, .distantPast)
+        let day = DateComponents(year: 2026, month: 12, day: 25)
+        XCTAssertEqual(dated(day).removableFrom, at("2026-12-26", "00:00"), "all day: until the day is over")
+        var timed = day; timed.hour = 17; timed.minute = 30
+        XCTAssertEqual(dated(timed).removableFrom, at("2026-12-25", "17:30"))
+        XCTAssertEqual(dated(timed, alarms: [at("2026-12-25", "09:00"), at("2026-12-25", "18:00")]).removableFrom, at("2026-12-25", "18:00"))
+        XCTAssertEqual(dated(alarms: [at("2026-12-25", "09:00")]).removableFrom, at("2026-12-25", "09:00"))
+        XCTAssertEqual(dated(keep: true).removableFrom, .distantFuture)
+        XCTAssertEqual(dated(timed, keep: true).removableFrom, .distantFuture)
+        XCTAssertEqual(dated(DateComponents(hour: 9)).removableFrom, .distantFuture, "a date that can't be read")
+    }
+
+    func testOnlyConfirmedRemindersAreRemoved() async {
+        t.handler = confirm
+        let now = at("2026-12-25", "12:00")
+        let later = reminder("later", due: DateComponents(year: 2026, month: 12, day: 25, hour: 17, minute: 0))
+        let list = [reminder("a"), later, reminder("blank", " ")]
+        let ok = await ReminderImport.run(list, sent: [], api: api)
+        XCTAssertEqual(ReminderImport.removable(list, after: ok, now: now).map(\.key), ["a"])
+        XCTAssertEqual(ReminderImport.removable(list, after: ok, now: at("2026-12-25", "17:00")).map(\.key), ["a", "later"])
+
+        // Imported by an earlier version, which left it in Reminders.
+        let old = await ReminderImport.run([reminder("a")], sent: ["a"], api: api)
+        XCTAssertEqual(ReminderImport.removable([reminder("a")], after: old, now: now).map(\.key), ["a"])
+    }
+
+    func testNothingIsRemovedWhileSomethingIsStillWaiting() async {
+        t.handler = { [self] r in t.bodyJSON(r)["importKey"] as? String == "b" ? (400, #"{"error":"no"}"#) : confirm(r) }
+        let list = [reminder("a"), reminder("b")]
+        let partly = await ReminderImport.run(list, sent: [], api: api)
+        XCTAssertEqual(partly.sent, ["a", "local-a"])
+        XCTAssertEqual(ReminderImport.removable(list, after: partly, now: at("2026-12-25", "12:00")), [])
+    }
+
     func testDueDateTimeAndPriority() {
         let allDay = reminder("a", due: DateComponents(year: 2026, month: 12, day: 25))
         XCTAssertEqual([allDay.due, allDay.dueTime], ["2026-12-25", nil])

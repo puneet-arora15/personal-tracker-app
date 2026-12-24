@@ -42,7 +42,13 @@ The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`
 
 Groceries go in a **Groceries** section on the Tasks tab, which the app makes when needed.
 
-Only those two lists are read, and nothing in Reminders is changed: ticking or editing one does not affect the other. Each reminder is imported once, a repeating one included. If the server can't be reached, the import is tried again the next time the app refreshes.
+Once the server has saved a to-do, its reminder is removed from Reminders, including any that were in those lists before you turned this on. In a shared list it goes for everyone. Some stay longer:
+
+- One with a date or alert stays until that has passed, because the app has no alert of its own for to-dos.
+- One that repeats, or alerts at a place, always stays. It is imported once.
+- If anything could not be imported, nothing is removed, and the next refresh tries again.
+
+Other lists are never touched.
 
 ## Project layout
 
