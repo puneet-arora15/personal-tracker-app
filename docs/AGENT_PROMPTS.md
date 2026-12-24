@@ -20,7 +20,7 @@ docs/BACKEND_AGENT_README.md of the app repo, branch native-ios:
 
 Rules:
 - Work in priority order (P0 first). Do not break any existing endpoint: the web app and the Flutter app use them.
-- The schedule-editing rules must match ../personal-tracker-app/docs/schedule-editor-vectors.json exactly.
+- The schedule-editing rules must match server/fixtures/schedule-editor-vectors.json exactly.
   Port the logic to server/lib/schedule-editor.js and add a node:test that runs every vector.
 - Write the tests the README lists (npm test must stay green). Mock the Anthropic API with ANTHROPIC_BASE_URL.
 - /api/plan/chat must never write to the schedule or todos (propose-only).

@@ -22,11 +22,11 @@ Built with [xtool](https://xtool.sh), so you build, sign and install from Linux.
 
 Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` again to refresh), and the Live Activity extension uses a second App ID (the free account allows 10 new App IDs a week).
 
-> **First build — read this.** This code was written on Linux without Xcode or the iOS SDK. The logic layer (`TrackerCore`, 107 tests) is compiled and tested, and `AppModel` + the services were type-checked against stand-ins for Apple's frameworks, but the **SwiftUI views and the widget have only been syntax-checked**. Expect a few compile errors on the first `xtool dev`. They will be small (a modifier or label); paste them to Claude and they get fixed quickly.
+> **First build — read this.** This code was written on Linux without Xcode or the iOS SDK. The logic layer (`TrackerCore`) is compiled and tested, and `AppModel` + the services were type-checked against stand-ins for Apple's frameworks, but the **SwiftUI views and the widget have only been syntax-checked**. Expect a few compile errors on the first `xtool dev`. They will be small (a modifier or label); paste them to Claude and they get fixed quickly.
 
 ## Server setup
 
-The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`, set by `AppModel.server`. Out of the box it supports everything except **Plan chat's schedule changes** — until the backend work in [`docs/BACKEND_AGENT_README.md`](docs/BACKEND_AGENT_README.md) is done, Plan chat turns your message into tasks and schedule edits you make by hand (Today → block → pencil) still work, through the existing endpoints. Settings → Server shows which features your server has.
+The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`, set by `AppModel.server`. The server makes every schedule change, so it needs `/api/plan/apply`; every server version you can sign in to has it. Settings → Server shows whether planning chat is set up.
 
 ## Dynamic Island and notifications — what to expect
 
@@ -39,23 +39,23 @@ The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`
 ```
 Package.swift, xtool.yml, Support/*.plist     app + widget extension (xtool)
 Packages/TrackerCore/                          all the logic — pure Swift, tests run on Linux
-  Models, DayPlan, ScheduleEditor, PlanOp      the schedule rules and chat operations
-  APIClient, PlanApplier                       server client; applies ops via existing endpoints
+  Models, DayPlan, ScheduleMath, PlanOp        reading a day, and the changes chat can propose
+  APIClient                                    server client; the server applies every change
   NotificationPlanner, RestState               what to notify / show, as plain testable data
 Sources/Tracker/                               SwiftUI app (AppModel, Services, Views)
 Sources/TrackerWidget/                         Live Activity / Dynamic Island UI
-docs/                                          BACKEND_AGENT_README.md, schedule-editor-vectors.json
+docs/                                          BACKEND_AGENT_README.md (the server API)
 ```
 
 ## Tests (all on Linux)
 
 ```
-cd Packages/TrackerCore && swift test       # 97 unit tests (real server responses are fixtures)
-scripts/contract-test.sh                     # + 11 tests against your REAL backend on a temp database
+cd Packages/TrackerCore && swift test       # unit tests (real server responses are fixtures)
+scripts/contract-test.sh                     # + tests against your REAL backend on a temp database
 ```
 Needs Swift 6.1 (`swift.org`) and, for the contract tests, Node and the backend repo at `../personal-tracker` (or `TRACKER_DIR=…`).
 
-The contract tests drive the real server through the same code the app uses: add/split/move/delete blocks, ticks, gym validation, to-dos, weight, stats, wrong key, and "plan endpoints not built yet".
+The contract tests drive the real server through the same code the app uses: add/split/move/delete blocks, ticks, gym validation, to-dos, weight, stats and wrong key.
 
 ## Safety
 

@@ -63,7 +63,6 @@ final class AppModel {
     var today: String { DateKey.string(from: Date(), calendar: calendar) }
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
     var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
-    var supportsPlanApply: Bool { capabilities?.has("plan-apply") ?? false }
 
     // MARK: lifecycle
 
@@ -114,11 +113,7 @@ final class AppModel {
         await syncSystemSurfaces()
     }
 
-    private func rebuildAPI() {
-        guard var a = TrackerAPI(baseURL: Self.server, apiKey: phoneKey) else { api = nil; return }
-        a.sendsEndTime = capabilities?.has("block-end-times") ?? false
-        api = a
-    }
+    private func rebuildAPI() { api = TrackerAPI(baseURL: Self.server, apiKey: phoneKey) }
 
     /// Launching the app asks for a refresh twice (start, then becoming active); the second waits for the first.
     /// An older one is not waited for: it may have been cut off while the app was in the background.
@@ -134,8 +129,7 @@ final class AppModel {
     private func refreshEverything() async {
         guard let api else { return }
         // First, because what the server supports decides what the other requests ask for.
-        capabilities = (try? await api.capabilities()) ?? nil
-        rebuildAPI()
+        capabilities = try? await api.capabilities()
         async let todos: Void = loadTodos()
         async let plans: Void = loadPlans()
         await loadDay(selectedDate)
@@ -429,16 +423,16 @@ final class AppModel {
         return try await api.planChat(req)
     }
 
-    /// Applies a proposal (or a manual edit). Uses the server's /plan/apply when it exists, otherwise edits
-    /// through the existing endpoints. Reloads every day it touched.
+    /// Applies a proposal (or a manual edit) and reloads every day it touched.
     @discardableResult
     func apply(_ ops: [PlanOp], proposalId: String? = nil) async -> [OpResult] {
         guard let api, !ops.isEmpty else { return [] }
-        var results: [OpResult]
-        if supportsPlanApply, let r = try? await api.planApply(PlanApplyRequest(ops: ops, proposalId: proposalId)) {
-            results = r.results
-        } else {
-            results = await PlanApplier(api: api).apply(ops)
+        let results: [OpResult]
+        do {
+            results = try await api.planApply(PlanApplyRequest(ops: ops, proposalId: proposalId)).results
+        } catch {
+            if (error as? APIError)?.isUnauthorized == true { report(error) }
+            results = OpResult.allFailed(ops, error)
         }
         var touched = Set(ops.compactMap { $0.touchesSchedule ? $0.date : nil })
         if ops.contains(where: \.touchesWeek) { touched.formUnion(days.keys.filter { $0 >= today }) }

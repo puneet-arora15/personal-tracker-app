@@ -42,23 +42,17 @@ final class APIClientTests: XCTestCase {
         catch { XCTAssertEqual(error as? APIError, .unexpectedResponse) }
     }
 
-    func testUnknownPlanRouteMeansNotSupportedButAJSON404DoesNot() async {
-        respond("<pre>Cannot POST /api/plan/chat</pre>", status: 404)
-        do { _ = try await api.planChat(PlanChatRequest(message: "x", date: "d", today: "d", timezone: "UTC")); XCTFail() }
-        catch { XCTAssertEqual(error as? APIError, .notSupported) }
-
+    func testServerErrorsKeepTheirMessage() async {
         respond(#"{"error":"not found"}"#, status: 404)
         do { try await api.deleteTodo(id: 9); XCTFail() }
         catch { XCTAssertEqual(error as? APIError, .server("not found", status: 404)) }
     }
 
-    func testCapabilitiesAreNilOnAnOldServer() async throws {
-        respond("<pre>Cannot GET /api/capabilities</pre>", status: 404)
-        let caps = try await api.capabilities()
-        XCTAssertNil(caps)
-        respond(#"{"features":["plan-chat","block-end-times"]}"#)
+    func testCapabilities() async throws {
+        respond(#"{"version":1,"features":["plan-chat"]}"#)
         let c = try await api.capabilities()
-        XCTAssertEqual(c?.has("plan-chat"), true)
+        XCTAssertTrue(c.has("plan-chat"))
+        XCTAssertFalse(c.has("todo-sections"))
     }
 
     func testTransportFailuresPropagate() async {
@@ -94,33 +88,6 @@ final class APIClientTests: XCTestCase {
         XCTAssertTrue(t.bodyJSON()["weight"] is NSNull)
         try await api.saveWeight(date: "d", kg: 80.4)
         XCTAssertEqual(t.bodyJSON()["weight"] as? Double, 80.4)
-    }
-
-    func testBlockWritesUseServerColumnNamesAndHideEndTimeUntilSupported() async throws {
-        respond(#"{"id":5,"time":"15:00","label":"3:00–3:30 PM","title":"Call"}"#)
-        var a = api
-        let write = BlockWrite(time: "15:00", endTime: "15:30", label: "3:00–3:30 PM", title: "Call", items: [Item(id: "x1", label: "Call")])
-        let created = try await a.createBlock(date: "2026-12-25", write)
-        XCTAssertEqual(created.serverID, 5)
-        var b = t.bodyJSON()
-        XCTAssertEqual(b["startTime"] as? String, "15:00")
-        XCTAssertNil(b["time"])
-        XCTAssertNil(b["endTime"], "today's server would fail on an unknown column")
-        XCTAssertEqual(b["date"] as? String, "2026-12-25")
-        XCTAssertEqual((b["items"] as? [[String: Any]])?.first?["id"] as? String, "x1")
-
-        a.sendsEndTime = true
-        _ = try await a.createBlock(date: "2026-12-25", write)
-        b = t.bodyJSON()
-        XCTAssertEqual(b["endTime"] as? String, "15:30")
-    }
-
-    func testReorderSpacesPositionsByTen() async throws {
-        respond(#"{"ok":true}"#)
-        try await api.reorder(ids: [7, 3, 9])
-        let order = t.bodyJSON()["order"] as? [[String: Int]]
-        XCTAssertEqual(order, [["id": 7, "position": 10], ["id": 3, "position": 20], ["id": 9, "position": 30]])
-        XCTAssertEqual(t.last.httpMethod, "PATCH")
     }
 
     func testTodoUpdateOnlySendsGivenFields() async throws {

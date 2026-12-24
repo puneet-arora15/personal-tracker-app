@@ -114,8 +114,6 @@ struct SettingsView: View {
             Group {
                 Section("Server") {
                     capability("Planning chat", model.supportsPlanChat)
-                    capability("Apply changes on the server", model.supportsPlanApply)
-                    capability("Block end times", model.capabilities?.has("block-end-times") ?? false)
                 }
 
                 Section {

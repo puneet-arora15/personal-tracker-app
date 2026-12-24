@@ -61,12 +61,4 @@ public struct TimeOfDay: Hashable, Comparable, Sendable, Codable {
         if e == 0 && s > 0 { e = 1440 }       // "…–12:00 AM" means midnight at the end of the day
         return (TimeOfDay(minutes: s), TimeOfDay(minutes: e))
     }
-
-    /// Label in the style the server's template uses: "6:30–6:50 AM", "10:00 AM–12:00 PM".
-    public static func label(from start: TimeOfDay, to end: TimeOfDay) -> String {
-        func clock(_ t: TimeOfDay) -> String { String(format: "%d:%02d", t.hour12, t.minute) }
-        let m1 = start.isAM ? "AM" : "PM", m2 = end.isAM ? "AM" : "PM"
-        if m1 == m2 { return "\(clock(start))–\(clock(end)) \(m2)" }
-        return "\(clock(start)) \(m1)–\(clock(end)) \(m2)"
-    }
 }

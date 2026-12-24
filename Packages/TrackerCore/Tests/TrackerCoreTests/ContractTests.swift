@@ -36,18 +36,19 @@ final class ContractTests: XCTestCase {
         }
     }
 
-    func testGymPlansAndNeverCrashOnCapabilities() async throws {
+    func testGymPlansAndCapabilities() async throws {
         let plans = try await api.gymPlans()
         XCTAssertFalse(plans.isEmpty)
-        _ = try await api.capabilities()   // nil on today's server, a list once the backend README is done
+        let capabilities = try await api.capabilities()
+        XCTAssertTrue(capabilities.has("plan-apply"))
     }
 
     func testEditingADayThroughTheRealServer() async throws {
-        let applier = PlanApplier(api: api)
-        _ = try await api.regenerate(date: day)
+        func apply(_ op: PlanOp) async throws -> [OpResult] { try await api.planApply(PlanApplyRequest(ops: [op])).results }
+        _ = try await apply(PlanOp(.regenerateDay, date: day))
 
         // 1. a call inside the afternoon work block
-        var r = await applier.apply([PlanOp(.addBlock, date: day, time: "15:00", endTime: "15:30", title: "Call plumber", emoji: "📞")])
+        var r = try await apply(PlanOp(.addBlock, date: day, time: "15:00", endTime: "15:30", title: "Call plumber", emoji: "📞"))
         XCTAssertTrue(r[0].ok, r[0].error ?? "")
         var blocks = try await serverDay()
         assertConsistent(blocks)
@@ -56,7 +57,7 @@ final class ContractTests: XCTestCase {
 
         // 2. move the gym to the evening
         let gym = try XCTUnwrap(blocks.first { $0.isGym })
-        r = await applier.apply([PlanOp(.updateBlock, date: day, blockId: gym.serverID, time: "17:00")])
+        r = try await apply(PlanOp(.updateBlock, date: day, blockId: gym.serverID, time: "17:00"))
         XCTAssertTrue(r[0].ok, r[0].error ?? "")
         blocks = try await serverDay()
         assertConsistent(blocks)
@@ -64,7 +65,7 @@ final class ContractTests: XCTestCase {
 
         // 3. drop lunch, then reading the day back gives a plan the app can run
         let lunch = try XCTUnwrap(blocks.first { $0.title == "Lunch" })
-        r = await applier.apply([PlanOp(.deleteBlock, date: day, blockId: lunch.serverID)])
+        r = try await apply(PlanOp(.deleteBlock, date: day, blockId: lunch.serverID))
         XCTAssertTrue(r[0].ok, r[0].error ?? "")
         blocks = try await serverDay()
         assertConsistent(blocks)
@@ -74,13 +75,13 @@ final class ContractTests: XCTestCase {
 
         // 4. conflicts are reported, and the day is unchanged
         let before = blocks.map(\.title)
-        r = await applier.apply([PlanOp(.addBlock, date: day, time: "17:00", title: "Clash")])
+        r = try await apply(PlanOp(.addBlock, date: day, time: "17:00", title: "Clash"))
         XCTAssertFalse(r[0].ok)
         let unchanged = try await serverDay().map(\.title)
         XCTAssertEqual(unchanged, before)
 
         // 5. regenerate puts the template back
-        r = await applier.apply([PlanOp(.regenerateDay, date: day)])
+        r = try await apply(PlanOp(.regenerateDay, date: day))
         XCTAssertTrue(r[0].ok, r[0].error ?? "")
         blocks = try await serverDay()
         XCTAssertFalse(blocks.contains { $0.title == "Call plumber" })
@@ -126,7 +127,7 @@ final class ContractTests: XCTestCase {
     }
 
     func testTodoSectionsRoundTrip() async throws {
-        guard try await api.capabilities()?.has("todo-sections") == true else { return }   // server predates sections
+        guard try await api.capabilities().has("todo-sections") else { return }   // server predates sections
         let home = try await api.addTodoSection(name: "Contract home"), work = try await api.addTodoSection(name: "Contract work")
         do { try await api.addTodoSection(name: "contract HOME"); XCTFail("a repeated name was accepted") }
         catch { XCTAssertEqual(error.localizedDescription, "You already have a section called “contract HOME”") }
@@ -168,7 +169,7 @@ final class ContractTests: XCTestCase {
     }
 
     func testGymPlanEditsRoundTrip() async throws {
-        guard try await api.capabilities()?.has("gym-ops") == true else { return }   // server predates gym plan edits
+        guard try await api.capabilities().has("gym-ops") else { return }   // server predates gym plan edits
         let before = try await api.gymPlans()
         let r = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.updateExercise, gymKey: "Upper Push", exerciseId: "cp", weight: 38.75)]))
         XCTAssertEqual(r.failures, [])
@@ -181,7 +182,7 @@ final class ContractTests: XCTestCase {
     }
 
     func testWeeklyChangeReachesComingDays() async throws {
-        guard try await api.capabilities()?.has("week-ops") == true else { return }   // server predates weekly changes
+        guard try await api.capabilities().has("week-ops") else { return }   // server predates weekly changes
         let all = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], ahead = DateKey.adding(days: 9, to: DateKey.string(from: Date()))
         let r = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.addWeekly, time: "15:05", endTime: "15:25", title: "Weekly walk", days: all)]))
         XCTAssertEqual(r.failures, [])
@@ -198,14 +199,12 @@ final class ContractTests: XCTestCase {
         do { _ = try await bad.todos(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .server("Unauthorized", status: 401)) }
     }
 
-    func testPlanEndpointsAreEitherBuiltOrReportedAsNotSupported() async throws {
+    func testPlanChatAnswersOrSaysItIsNotSetUp() async throws {
         do {
             let r = try await api.planChat(PlanChatRequest(message: "hello", date: day, today: day, timezone: "UTC"))
-            XCTAssertNotNil(r.reply)   // the backend README has been actioned
-        } catch APIError.notSupported {
-            // today's server
+            XCTAssertNotNil(r.reply)
         } catch APIError.server(_, status: 503) {
-            // built, but this server has no ANTHROPIC_API_KEY (the documented answer)
+            // this server has no Claude login or key
         }
     }
 

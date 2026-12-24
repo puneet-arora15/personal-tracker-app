@@ -50,7 +50,7 @@ git checkout native-ios
 ```bash
 cd Packages/TrackerCore && swift test
 ```
-Expected: all tests pass; `ContractTests` are *skipped* (they need a server). If anything fails here, stop and report — this layer must not be changed lightly. (If you must change it, `EXPORT_VECTORS=1 swift test --filter VectorTests` regenerates `docs/schedule-editor-vectors.json`, and `docs/BACKEND_AGENT_README.md` §3 must stay consistent.)
+Expected: all tests pass; `ContractTests` are *skipped* (they need a server). If anything fails here, stop and report — this layer must not be changed lightly.
 
 ## 3. Make the bundle id unique
 

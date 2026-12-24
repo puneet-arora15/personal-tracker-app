@@ -3,15 +3,15 @@
 **Audience:** a Claude agent working in the `personal-tracker` repo (Express + Prisma + SQLite, runs on a Raspberry Pi behind a Cloudflare tunnel).
 **Goal:** add the endpoints the native iOS app needs so that you can say, in chat, *"move the gym to 6pm tomorrow and add a 30 min call at 3"* and the schedule changes.
 
-The iOS app lives in `personal-tracker-app` (branch `native-ios`). It already works against today's server; everything below is additive. The app detects what the server supports from `GET /api/capabilities` and falls back gracefully, so you can ship the items in order.
+The iOS app lives in `personal-tracker-app` (branch `native-ios`). It already works against today's server; everything below is additive. The work below is done. The app now relies on `/api/plan/apply` for every schedule change and has no fallback.
 
 > **Rule zero: do not break the existing API.** The web app, the old Flutter app (`main` of `personal-tracker-app`) and the iOS app all use it. Only add; where this document says "change", the change must be backwards compatible.
 
 ## How to check your work
 
 1. `npm test` in `personal-tracker` — must stay green; add the tests listed in §7.
-2. From the app repo: `scripts/contract-test.sh` (set `TRACKER_DIR=/path/to/personal-tracker`). It boots *your* backend on a temp DB and runs the Swift client against it (10 contract tests today). It must stay green, and `testPlanEndpointsAreEitherBuiltOrReportedAsNotSupported` will start exercising `/api/plan/chat` once you build it.
-3. `docs/schedule-editor-vectors.json` (in the app repo) is ground truth for the schedule-editing rules in §3. Your implementation must reproduce every case. See §7.
+2. From the app repo: `scripts/contract-test.sh` (set `TRACKER_DIR=/path/to/personal-tracker`). It boots *your* backend on a temp DB and runs the Swift client against it (10 contract tests today). It must stay green, and `testPlanChatAnswersOrSaysItIsNotSetUp` covers `/api/plan/chat`.
+3. `server/fixtures/schedule-editor-vectors.json` (in `personal-tracker`) is ground truth for the schedule-editing rules in §3. Your implementation must reproduce every case. See §7.
 
 ## Priorities
 
@@ -56,7 +56,7 @@ Facts about real data that the rules below depend on (verified against a live da
 { "version": 1, "features": ["plan-chat", "plan-apply", "block-end-times"] }
 ```
 
-The app reads these strings (exact): `plan-chat`, `plan-apply`, `block-end-times`. Only list a feature when it is fully working. A 404 means "none", so the app keeps using the old paths. (Optional later: `todo-due-time`.)
+The app reads `plan-chat` and `todo-sections`. Only list a feature when it is fully working.
 
 ---
 
@@ -68,7 +68,7 @@ The app reads these strings (exact): `plan-chat`, `plan-apply`, `block-end-times
 
 ### 2.2 `endTime`
 
-Add `endTime String?` (`"HH:MM"`, nullable) to `ScheduleBlock` (`prisma db push` applies it on the Pi) and include `endTime` in `toClientFormat` **only when non-null**. Accept it on POST/PUT. Then add `block-end-times` to capabilities. The app starts sending `endTime` once it sees that feature; until then it writes the end into `label` only.
+Add `endTime String?` (`"HH:MM"`, nullable) to `ScheduleBlock` (`prisma db push` applies it on the Pi) and include `endTime` in `toClientFormat` **only when non-null**. Accept it on POST/PUT. Then add `block-end-times` to capabilities.
 
 ### 2.3 Server-side labels and positions
 
@@ -83,9 +83,9 @@ Today the client must write `label` and `position`. Move that to the server so e
 
 ---
 
-## 3. Schedule editing semantics (P0) — must match the app exactly
+## 3. Schedule editing semantics (P0)
 
-The Swift reference implementation is `Packages/TrackerCore/Sources/TrackerCore/ScheduleEditor.swift` (+ `ScheduleMath.swift`, `TimeOfDay.swift`). The app applies the same logic locally when the server lacks `/plan/apply`, so **server and app must produce identical results**. `docs/schedule-editor-vectors.json` encodes 13 cases (8 successes, 5 errors); port the logic to `server/lib/schedule-editor.js` and make a `node:test` that runs every vector.
+The implementation is `server/lib/schedule-editor.js`, tested by the cases in `server/fixtures/schedule-editor-vectors.json`. The app only works out where each block ends, for display (`ScheduleMath.swift`).
 
 ### 3.1 Model
 
@@ -196,7 +196,6 @@ Response:
 - **System prompt must say:** block ids may only come from `get_schedule`; every block op needs `date`; use `resume` semantics (don't hand-create continuation blocks unless asked); never touch Sleep; gaps are fine; keep ops minimal (≤ 30); prefer moving/adding over regenerating; ask a clarifying question (empty `ops`) when the request is ambiguous; user context — this is a personal gym/health/productivity tracker. The user's routine, health constraints and preferences are in the **private** `personal-tracker/CLAUDE.md`: load that file as context for the planning model at runtime. Do not copy any of it into this (public) repo or into test fixtures.
 - **Cost and abuse controls:** `max_tokens` ≈ 1500; cap history at 8 turns; simple per-key rate limit (e.g. 30 requests/hour) → HTTP 429 `{error}`; log token usage.
 - No `ANTHROPIC_API_KEY` → 503 `{"error":"ANTHROPIC_API_KEY not set"}` (same as `/api/chat`). Do **not** advertise `plan-chat` in capabilities in that case.
-- Unknown route behaviour must stay an HTML/JSON **404 without an `error` field** until built — the app uses that to detect "not supported yet".
 
 ---
 
@@ -217,7 +216,7 @@ Built, listed as `todo-sections` in capabilities. `GET/POST /api/todo-sections` 
 In `server/api.test.js` (existing harness boots the server on a temp DB with `TEST_DATABASE_URL`; keep using it):
 
 - `capabilities` lists exactly the built features.
-- **Editor vectors:** load `docs/schedule-editor-vectors.json` (copy it into `server/fixtures/`). For each case: create a day from `inputBlocks` (ids as given), apply `case.op` via `/api/plan/apply`, then `GET /api/schedule` and compare `time`, `label`, `title` and **order** to `expect.blocks`; for error cases assert `results[0].ok === false` and the exact `error`, and that the day is unchanged.
+- **Editor vectors:** load `server/fixtures/schedule-editor-vectors.json`. For each case: create a day from `inputBlocks` (ids as given), apply `case.op` via `/api/plan/apply`, then `GET /api/schedule` and compare `time`, `label`, `title` and **order** to `expect.blocks`; for error cases assert `results[0].ok === false` and the exact `error`, and that the day is unchanged.
 - `plan/apply`: multi-op request with one failing op; returns per-op results; `undo` restores the day when applied.
 - `plan/chat` with a **mock Anthropic server** (`ANTHROPIC_BASE_URL`): (a) model returns valid ops → returned; (b) model returns an op that fails validation → error fed back → corrected ops returned; (c) never writes (day unchanged after the call); (d) 503 without key; (e) 429 after the rate limit.
 - `PUT /api/schedule/:id` with an unknown field no longer 500s.
@@ -232,7 +231,7 @@ Format of the vectors file:
 ```
 `expect.blocks` is the whole day in final order. Blocks created by the op have no `id`.
 
-If you change §3 rules deliberately, regenerate the vectors in the app repo (`EXPORT_VECTORS=1 swift test --filter VectorTests` from `Packages/TrackerCore`) and update the Swift editor too — the two must stay identical.
+If you change §3 rules deliberately, update the cases with them.
 
 ---
 
@@ -248,11 +247,11 @@ One JSON document for the weekly Claude review: per day the schedule, ticks, gym
 
 ## Deployment on the Pi
 
-`git pull && npm install && tracker-update` (it runs `prisma db push`, so the new columns appear). New `.env` keys: `PLAN_MODEL` (optional), nothing else beyond `ANTHROPIC_API_KEY`. After deploying, open the app → More → Settings: the "Planning chat / Apply changes / Block end times" rows should show ticks.
+`git pull && npm install && tracker-update` (it runs `prisma db push`, so the new columns appear). New `.env` keys: `PLAN_MODEL` (optional), nothing else beyond `ANTHROPIC_API_KEY`. After deploying, open the app → More → Settings: the "Planning chat" row should show a tick.
 
 ## Acceptance checklist
 
-- [ ] `npm test` green, including all 13 editor vectors
+- [ ] `npm test` green, including every editor vector
 - [ ] `scripts/contract-test.sh` green in the app repo (107+ tests)
 - [ ] `curl -H "Authorization: Bearer $KEY" $URL/api/capabilities` lists the built features
 - [ ] `curl` a plan/chat request → ops validate against `/api/plan/apply`
