@@ -52,6 +52,8 @@ final class AppModel {
     var deepLink: DeepLink?
     var configured: Bool { api != nil }
 
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshStarted = Date.distantPast
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     @ObservationIgnored private var restTask: Task<Void, Never>?
@@ -101,6 +103,7 @@ final class AppModel {
         SecretStore.deletePhoneKey()
         phoneKey = ""
         signInNotice = notice
+        refreshTask = nil   // signing in again must start its own refresh
         api = nil
         capabilities = nil
         plans = [:]; days = [:]; todos = []; weightHistory = []; badminton = [:]
@@ -115,15 +118,27 @@ final class AppModel {
         api = a
     }
 
+    /// Launching the app asks for a refresh twice (start, then becoming active); the second waits for the first.
+    /// An older one is not waited for: it may have been cut off while the app was in the background.
     func refreshAll() async {
+        if let refreshTask, Date().timeIntervalSince(refreshStarted) < 5 { return await refreshTask.value }
+        let task = Task { await refreshEverything() }
+        refreshTask = task
+        refreshStarted = Date()
+        await task.value
+        if refreshTask == task { refreshTask = nil }
+    }
+
+    private func refreshEverything() async {
         guard let api else { return }
+        // First, because what the server supports decides what the other requests ask for.
         capabilities = (try? await api.capabilities()) ?? nil
         rebuildAPI()
-        if plans.isEmpty { plans = (try? await self.api?.gymPlans()) ?? [:] }
+        async let todos: Void = loadTodos()
+        async let plans: Void = loadPlans()
         await loadDay(selectedDate)
-        await loadTodos()
         await loadAhead()
-        await loadPlans()
+        _ = await (todos, plans)
         await askForNotificationsOnce()
         await syncSystemSurfaces()
     }
@@ -165,6 +180,7 @@ final class AppModel {
         guard let api else { return }
         loading.insert(date)
         defer { loading.remove(date) }
+        async let week: Void = loadWeek(containing: date)
         do {
             async let b = api.schedule(date: date)
             async let c = api.checks(date: date)
@@ -175,7 +191,7 @@ final class AppModel {
         } catch {
             report(error)
         }
-        await loadWeek(containing: date)
+        await week
     }
 
     func loadWeek(containing date: String) async {
@@ -194,9 +210,10 @@ final class AppModel {
         guard let api else { return }
         for offset in 1...2 {
             let key = DateKey.adding(days: offset, to: today, calendar: calendar)
-            if days[key] == nil, let blocks = try? await api.schedule(date: key), let checks = try? await api.checks(date: key) {
-                days[key] = DayData(blocks: blocks, checks: checks)
-            }
+            guard days[key] == nil else { continue }
+            async let b = api.schedule(date: key)
+            async let c = api.checks(date: key)
+            if let (blocks, checks) = try? await (b, c) { days[key] = DayData(blocks: blocks, checks: checks) }
         }
     }
 
@@ -221,6 +238,8 @@ final class AppModel {
 
     func todosDue(on date: String) -> [Todo] { todos.filter { $0.due == date && !$0.done } }
 
+    private func dow(_ date: String) -> Int { DateKey.dow(date, calendar: calendar) }
+
     // MARK: ticks
 
     func toggleCheck(date: String, item: Item) async {
@@ -230,7 +249,7 @@ final class AppModel {
         days[date] = d
         Haptics.tick()
         do {
-            let r = try await api.toggleCheck(date: date, dow: DateKey.dow(date, calendar: calendar), item: item)
+            let r = try await api.toggleCheck(date: date, dow: dow(date), item: item)
             days[date]?.checks[item.id] = r.done ? r : nil
         } catch {
             days[date]?.checks[item.id] = was ? CheckState(done: true) : nil
@@ -273,7 +292,7 @@ final class AppModel {
         var s = setData(date: date, ex: ex, index: index)
         s.reps = reps; s.weight = weight; s.isPR = reps > ex.reps || weight > ex.weight
         days[date]?.gym.sets[key] = s
-        do { _ = try await api.saveSet(date: date, dow: DateKey.dow(date, calendar: calendar), ex: ex, setIndex: index, reps: reps, weight: weight) }
+        do { _ = try await api.saveSet(date: date, dow: dow(date), ex: ex, setIndex: index, reps: reps, weight: weight) }
         catch { days[date]?.gym.sets[key] = prev; report(error) }
     }
 
@@ -287,7 +306,7 @@ final class AppModel {
         days[date]?.gym.sets[key] = s
         Haptics.tick()
         do {
-            let r = try await api.toggleSetDone(date: date, dow: DateKey.dow(date, calendar: calendar), ex: ex, setIndex: index, reps: reps, weight: weight)
+            let r = try await api.toggleSetDone(date: date, dow: dow(date), ex: ex, setIndex: index, reps: reps, weight: weight)
             days[date]?.gym.sets[key]?.done = r.done
             days[date]?.gym.sets[key]?.isPR = r.isPR
             if r.done { Haptics.success(); startRest(label: ex.name) }
@@ -304,7 +323,7 @@ final class AppModel {
         guard let api else { return }
         let prev = days[date]?.gym.cardio[c.id]
         days[date]?.gym.cardio[c.id] = CardioData(actual: actual, done: cardio(date: date, c).done)
-        do { try await api.saveCardio(date: date, dow: DateKey.dow(date, calendar: calendar), cardio: c, actual: actual) }
+        do { try await api.saveCardio(date: date, dow: dow(date), cardio: c, actual: actual) }
         catch { days[date]?.gym.cardio[c.id] = prev; report(error) }
     }
 
@@ -314,7 +333,7 @@ final class AppModel {
         days[date]?.gym.cardio[c.id] = CardioData(actual: actual, done: !prev.done)
         Haptics.tick()
         do {
-            let done = try await api.toggleCardioDone(date: date, dow: DateKey.dow(date, calendar: calendar), cardio: c, actual: actual)
+            let done = try await api.toggleCardioDone(date: date, dow: dow(date), cardio: c, actual: actual)
             days[date]?.gym.cardio[c.id] = CardioData(actual: actual, done: done)
         } catch { days[date]?.gym.cardio[c.id] = prev; report(error) }
         scheduleSync()
