@@ -5,7 +5,7 @@ Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo 
 ## Where things go
 - **All logic goes in `Packages/TrackerCore`** (no UIKit/SwiftUI). It must build and test on Linux: `cd Packages/TrackerCore && swift test`. Add a test for every rule.
 - `Sources/Tracker` is SwiftUI + Apple frameworks only (views, `AppModel`, `Services/`). Keep it thin: decisions belong in Core.
-- `Sources/TrackerWidget` is the Live Activity UI. It shares `LiveActivityState` / `TrackerActivityAttributes` from Core.
+- `Sources/TrackerWidget` is the Live Activity UI. It only ever shows the gym rest timer (`RestState` / `TrackerActivityAttributes` from Core); schedule blocks, including work and sleep, are notifications.
 
 ## Rules worth remembering
 - Swift language mode 5, iOS 17 minimum. No third-party packages.

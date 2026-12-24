@@ -114,4 +114,11 @@ final class PlanApplierTests: XCTestCase {
         XCTAssertEqual(r.map(\.ok), [true, true, true])
         XCTAssertTrue(server.todos.isEmpty)
     }
+
+    func testTodoOpsCarryTheSection() async throws {
+        _ = await applier.apply([PlanOp(.addTodo, title: "Eggs", sectionId: 4)])
+        XCTAssertEqual(server.todos[0].sectionId, 4)
+        _ = await applier.apply([PlanOp(.updateTodo, todoId: server.todos[0].id, sectionId: TodoSection.none)])
+        XCTAssertNil(server.todos[0].sectionId)
+    }
 }

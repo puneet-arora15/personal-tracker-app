@@ -22,7 +22,6 @@ The iOS app lives in `personal-tracker-app` (branch `native-ios`). It already wo
 | **P0** | Op semantics + `POST /api/plan/apply` | §3, §4 |
 | **P0** | `POST /api/plan/chat` (Claude agent, propose-only) | §5 |
 | P1 | Todos: `dueTime` | §6 |
-| P2 | APNs push for Live Activities (needs the paid $99 Apple account) | §8 |
 | P2 | Weekly review export | §9 |
 
 ---
@@ -57,7 +56,7 @@ Facts about real data that the rules below depend on (verified against a live da
 { "version": 1, "features": ["plan-chat", "plan-apply", "block-end-times"] }
 ```
 
-The app reads these strings (exact): `plan-chat`, `plan-apply`, `block-end-times`. Only list a feature when it is fully working. A 404 means "none", so the app keeps using the old paths. (Optional later: `todo-due-time`, `push-activity`.)
+The app reads these strings (exact): `plan-chat`, `plan-apply`, `block-end-times`. Only list a feature when it is fully working. A 404 means "none", so the app keeps using the old paths. (Optional later: `todo-due-time`.)
 
 ---
 
@@ -207,6 +206,12 @@ Add `dueTime String?` (`"HH:MM"`) to `Todo`; accept on POST/PATCH (`""` clears),
 
 ---
 
+### Sections
+
+Built, listed as `todo-sections` in capabilities. `GET/POST /api/todo-sections` (`{name}`, at most 40 characters, unique ignoring case), `PATCH/DELETE /api/todo-sections/:id`, `PUT /api/todo-sections/order` `{ids}` (every section). `sectionId` on POST/PATCH `/api/todos` and on `add_todo`/`update_todo`; `0` or `null` means no section. Deleting a section keeps its to-dos. `/plan/chat` offers `sectionId` only when the app sends `todo-sections` in `supports`.
+
+---
+
 ## 7. Tests to add
 
 In `server/api.test.js` (existing harness boots the server on a temp DB with `TEST_DATABASE_URL`; keep using it):
@@ -231,14 +236,9 @@ If you change §3 rules deliberately, regenerate the vectors in the app repo (`E
 
 ---
 
-## 8. (P2) APNs push so the Dynamic Island advances while the app is closed
+## 8. APNs push for Live Activities — not needed
 
-**Only do this if the owner has a paid Apple Developer account** — APNs does not work with a free Apple ID. Without it the app already works: it starts the Live Activity when opened and updates it whenever the app runs (opening, ticking, gym rest timer, notification buttons); a Live Activity that is not refreshed goes stale at its block's end and shows "Open Tracker to refresh".
-
-If/when enabled:
-- `Device` table: `{id, token, activityPushToStartToken?, createdAt}`; `POST /api/devices` registers. The app will send the device token, the push-to-start token (iOS 17.2+) and per-activity update tokens.
-- A worker (setInterval or cron) computes block transitions from the schedule (end-of-block rules in §3.1) and sends APNs `liveactivity` pushes (`apns-push-type: liveactivity`, topic `<bundleId>.push-type.liveactivity`) with the `ContentState` JSON (`title, emoji, start, end, upcoming, nextTitle, nextEmoji, nextStart, done, total, waterMl, restEnd?, restLabel?` — exactly the fields of `LiveActivityState` in `Packages/TrackerCore/Sources/TrackerCore/LiveActivityState.swift`). The system decodes the payload with Swift's default `JSONDecoder`, so `Date` fields must be numbers of **seconds since 2001-01-01 UTC**, not ISO strings. (Written from documentation, not verified on a device — test with a real push before relying on it.)
-- Env: `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_PATH`, `APNS_BUNDLE_ID`. Add `push-activity` to capabilities only when configured.
+The Live Activity is only the gym rest timer, which the phone runs by itself. Schedule blocks are local notifications. Nothing to build here.
 
 ## 9. (P2) `GET /api/export?weekStart=YYYY-MM-DD`
 

@@ -1,6 +1,6 @@
 # Tracker — native iOS app
 
-SwiftUI app for the [personal tracker](https://tracker.puneet.org.uk): your day's schedule, gym logging, tasks, insights — with a **Dynamic Island / Lock Screen Live Activity**, **notifications through the day**, and a **Plan chat** that rewrites the schedule when you ask.
+SwiftUI app for the [personal tracker](https://tracker.puneet.org.uk): your day's schedule, gym logging, tasks, insights — with a **Dynamic Island / Lock Screen rest timer**, **notifications through the day**, and a **Plan chat** that rewrites the schedule when you ask.
 
 Built with [xtool](https://xtool.sh), so you build, sign and install from Linux. No Xcode, no macOS runner.
 
@@ -30,9 +30,9 @@ The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`
 
 ## Dynamic Island and notifications — what to expect
 
-- **Notifications** are scheduled on the phone from your schedule: a heads-up before each block (lead time is configurable) listing what's left to tick, plus an evening check-in. They need no push server. Buttons: **Mark done** (ticks what's still open) and **Snooze 10 min**. They re-plan whenever you open the app or tick something.
-- **Live Activity** shows what's on now with a live countdown, what's next, tasks done and water. The gym **rest timer** also appears in the Island.
-- iOS only lets an app *start* a Live Activity while it is in the foreground, and only update it while the app is running. So the app starts it when you open it and refreshes it whenever it runs (opening, ticking, confirming a set, a notification button). If you don't touch the phone between two blocks the activity goes stale at the block's end and says "Open Tracker to refresh". **Fully automatic updates need push (APNs), which needs the paid $99 Apple account** — the backend README describes it (§8); the app is ready for it once you want it.
+- **Notifications** are scheduled on the phone from your schedule: a heads-up before each block (lead time is configurable) listing what's left to tick, plus bedtime and an evening check-in. Blocks of two hours or more (work) and sleep always notify; shorter ones only when there is something to tick, unless you include them in Settings. They need no push server. Buttons: **Mark done** (ticks what's still open, shown when there is something to tick) and **Snooze 10 min**. They re-plan whenever you open the app or tick something.
+- **Live Activity** is only the gym **rest timer**: it appears when you confirm a set and counts down to the next one.
+- iOS only lets an app end a Live Activity while the app is running. If the phone is locked when a rest ends, the activity changes to "Rest over" and goes away the next time you open the app (or swipe it off).
 
 ## Project layout
 
@@ -41,7 +41,7 @@ Package.swift, xtool.yml, Support/*.plist     app + widget extension (xtool)
 Packages/TrackerCore/                          all the logic — pure Swift, tests run on Linux
   Models, DayPlan, ScheduleEditor, PlanOp      the schedule rules and chat operations
   APIClient, PlanApplier                       server client; applies ops via existing endpoints
-  NotificationPlanner, LiveActivityState       what to notify / show, as plain testable data
+  NotificationPlanner, RestState               what to notify / show, as plain testable data
 Sources/Tracker/                               SwiftUI app (AppModel, Services, Views)
 Sources/TrackerWidget/                         Live Activity / Dynamic Island UI
 docs/                                          BACKEND_AGENT_README.md, schedule-editor-vectors.json

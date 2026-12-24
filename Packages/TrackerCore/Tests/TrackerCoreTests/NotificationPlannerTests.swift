@@ -15,12 +15,27 @@ final class NotificationPlannerTests: XCTestCase {
     func testPlansABlockStartHeadsUpForEachBlockWithSomethingToDo() {
         let n = make(now: "06:00")
         let blocks = n.filter { $0.kind == .blockStart }
-        XCTAssertEqual(blocks.count, 11)                                   // 12 scheduled blocks, minus Wind Down (nothing to tick)
+        XCTAssertEqual(blocks.count, 12)                                   // 12 scheduled blocks, minus Wind Down (nothing to tick), plus Sleep
         XCTAssertEqual(blocks.first?.title, "🌄 Morning Routine in 5 min")
         XCTAssertEqual(blocks.first?.fire, at(d, "06:25"))
         XCTAssertEqual(blocks.map(\.fire), blocks.map(\.fire).sorted())
-        XCTAssertFalse(blocks.contains { $0.title.contains("Sleep") }, "sleep is never notified")
         XCTAssertFalse(blocks.contains { $0.title.contains("Wind Down") })
+    }
+
+    func testSleepIsNotifiedOnceAtTheEndOfTheDay() throws {
+        let sleep = make(now: "00:00").filter { $0.title.contains("Sleep") }
+        XCTAssertEqual(sleep.count, 1, "tonight's sleep, not the 00:00 block for last night's")
+        XCTAssertEqual(sleep.first?.fire, at(d, "23:55"))
+        XCTAssertEqual(sleep.first?.body, "Time for bed.")
+    }
+
+    func testBigBlocksNotifyEvenWithNothingLeftToTick() {
+        let items = [Item(id: "a", label: "A")]
+        let p = DayPlan(date: d, blocks: [block(1, "09:00", "Short", items: items, end: "10:59"), block(2, "11:00", "Work", items: items, end: "13:00"),
+                                          block(3, "14:00", "Deep work", end: "18:00")], calendar: london)
+        let n = make(now: "06:00", checks: ["a": CheckState(done: true)], plan: p).filter { $0.kind == .blockStart }
+        XCTAssertEqual(n.map(\.blockID), ["2", "3"])
+        XCTAssertTrue(n.allSatisfy { $0.pendingItems.isEmpty })
     }
 
     func testEndOfDayCheckInAt2130CountsTheSameAsTheApp() throws {

@@ -78,7 +78,7 @@ public struct Block: Codable, Hashable, Identifiable, Sendable {
     public var start: TimeOfDay { TimeOfDay(time) ?? TimeOfDay(minutes: 0) }
     public var explicitEnd: TimeOfDay? { endTime.flatMap(TimeOfDay.init) }
     public var actionableItems: [Item] { items.filter { !$0.isReadonly } }
-    /// The closing "Sleep" block starts at 24:00; it is part of the day's list but never "now" or notified.
+    /// The closing "Sleep" block starts at 24:00; it is part of the day's list but never "now".
     public var isMidnightClose: Bool { start.minutes >= 1440 }
     /// A block that belongs on the live timeline (not the sleep bookends).
     public var isScheduled: Bool { !isBookend && !isMidnightClose }
@@ -181,11 +181,12 @@ public struct Todo: Codable, Hashable, Identifiable, Sendable {
     public var priority: String   // low | normal | high
     public var done: Bool
     public var source: String
+    public var sectionId: Int?    // nil = not in a section
 
     public init(id: Int, title: String, notes: String = "", due: String? = nil, dueTime: String? = nil,
-                priority: String = "normal", done: Bool = false, source: String = "app") {
+                priority: String = "normal", done: Bool = false, source: String = "app", sectionId: Int? = nil) {
         self.id = id; self.title = title; self.notes = notes; self.due = due; self.dueTime = dueTime
-        self.priority = priority; self.done = done; self.source = source
+        self.priority = priority; self.done = done; self.source = source; self.sectionId = sectionId
     }
 
     public init(from decoder: Decoder) throws {
@@ -198,8 +199,9 @@ public struct Todo: Codable, Hashable, Identifiable, Sendable {
         priority = try c.decodeIfPresent(String.self, forKey: .priority) ?? "normal"
         done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
         source = try c.decodeIfPresent(String.self, forKey: .source) ?? "app"
+        sectionId = try c.decodeIfPresent(Int.self, forKey: .sectionId)
     }
-    enum CodingKeys: String, CodingKey { case id, title, notes, due, dueTime, priority, done, source }
+    enum CodingKeys: String, CodingKey { case id, title, notes, due, dueTime, priority, done, source, sectionId }
 
     /// `due` is YYYY-MM-DD, so string comparison orders dates.
     public func isOverdue(today: String) -> Bool { !done && (due.map { $0 < today } ?? false) }

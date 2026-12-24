@@ -2,19 +2,19 @@ import ActivityKit
 import Foundation
 import TrackerCore
 
-/// Owns the Dynamic Island / Lock Screen activity. An activity can only be *started* while the app is in
-/// the foreground, and can only be updated while the app is running, so the app refreshes it whenever it
-/// gets the chance (opening, ticking, a gym rest timer, a notification action). See README.
+/// Owns the Dynamic Island / Lock Screen activity, which only ever shows the gym rest timer. An activity can
+/// only be *started* while the app is in the foreground, and only ended while the app is running. See README.
 @MainActor
 final class LiveActivityService {
     static let shared = LiveActivityService()
     private var activity: Activity<TrackerActivityAttributes>?
-    private var last: LiveActivityState?
+    private var last: RestState?
+    private var testEnd: Date?   // while the diagnostics activity runs, a routine sync must not end it
     private(set) var lastError: String?
 
     var isAvailable: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
     var isRunning: Bool { activity != nil || !Activity<TrackerActivityAttributes>.activities.isEmpty }
-    var lastSummary: String { last.map { $0.isResting ? "rest · \($0.restLabel ?? "")" : $0.title } ?? "none" }
+    var lastSummary: String { last.map { "rest · \($0.label)" } ?? "none" }
 
     /// Activities iOS still considers ours. "Alive" means *anything except* ended/dismissed: matching only
     /// `.active`/`.stale` made any other state look dead, so the app kept starting new activities until it
@@ -24,26 +24,30 @@ final class LiveActivityService {
     }
 
     /// Shows [state], or ends the activity when it is nil. There is only ever one activity.
-    func sync(_ state: LiveActivityState?, dayLabel: String) async {
+    func sync(_ state: RestState?) async {
         guard isAvailable else { return }
-        guard let state else { await end(); return }
+        guard let state else {
+            if let testEnd, testEnd > Date() { return }
+            await end()
+            return
+        }
 
         // The system's list is the truth (it survives relaunches). Keep one, end any extras.
         let alive = live
         for extra in alive.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
 
-        let content = ActivityContent(state: state, staleDate: state.staleDate(now: Date()))
+        let content = ActivityContent(state: state, staleDate: state.end)
         if let existing = alive.first {
             activity = existing
             if state != last { await existing.update(content); last = state }
             return
         }
-        await start(state, dayLabel: dayLabel, content: content, retry: true)
+        await start(state, content: content, retry: true)
     }
 
-    private func start(_ state: LiveActivityState, dayLabel: String, content: ActivityContent<LiveActivityState>, retry: Bool) async {
+    private func start(_ state: RestState, content: ActivityContent<RestState>, retry: Bool) async {
         do {
-            activity = try Activity.request(attributes: TrackerActivityAttributes(dayLabel: dayLabel), content: content, pushType: nil)
+            activity = try Activity.request(attributes: TrackerActivityAttributes(), content: content, pushType: nil)
             last = state
             lastError = nil
         } catch {
@@ -51,7 +55,7 @@ final class LiveActivityService {
             // Leftovers from an earlier run filled all the slots: clear them and try once more.
             if retry, text.contains("targetMaximumExceeded") || text.contains("globalMaximumExceeded") {
                 await end()
-                await start(state, dayLabel: dayLabel, content: content, retry: false)
+                await start(state, content: content, retry: false)
                 return
             }
             lastError = text   // e.g. requested while the app is in the background
@@ -96,12 +100,13 @@ final class LiveActivityService {
         if leftovers > 0 { await end(); out.append("   cleared \(leftovers) leftover activit\(leftovers == 1 ? "y" : "ies") so the test can start") }
 
         let now = Date()
-        let state = LiveActivityPlanner.rest(label: "Diagnostics", until: now.addingTimeInterval(30), now: now)
+        let state = RestState(label: "Diagnostics", start: now, seconds: 30)
         do {
-            let a = try Activity.request(attributes: TrackerActivityAttributes(dayLabel: "Diagnostics"),
-                                         content: ActivityContent(state: state, staleDate: now.addingTimeInterval(30)), pushType: nil)
+            let a = try Activity.request(attributes: TrackerActivityAttributes(),
+                                         content: ActivityContent(state: state, staleDate: state.end), pushType: nil)
             activity = a
             last = state
+            testEnd = state.end
             out.append("5. Start a 30 s test activity: OK (id \(a.id), state \(a.activityState))")
             out.append("   → leave the app now (Home gesture / lock). A 30 s countdown should show in the island.")
             out.append("   → if it is not there but this says OK, the extension is installed but iOS can't draw it.")
@@ -116,5 +121,6 @@ final class LiveActivityService {
         for a in Activity<TrackerActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
         activity = nil
         last = nil
+        testEnd = nil
     }
 }

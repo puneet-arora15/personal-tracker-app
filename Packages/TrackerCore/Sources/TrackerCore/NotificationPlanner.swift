@@ -4,7 +4,7 @@ public struct NotificationSettings: Codable, Equatable, Sendable {
     public var enabled = true
     public var leadMinutes = 5                 // heads-up before each block; 0 = at the start
     public var blockStarts = true
-    public var includeEmptyBlocks = false      // blocks with nothing to tick (e.g. Wind Down)
+    public var includeEmptyBlocks = false      // short blocks with nothing to tick (e.g. Wind Down)
     public var endOfDay = true
     public var endOfDayMinutes = 21 * 60 + 30  // 9:30 PM
     public var maxPending = 60                 // iOS keeps at most 64 pending local notifications
@@ -49,18 +49,20 @@ public enum NotificationPlanner {
             let dow = DateKey.dow(plan.date, calendar: plan.calendar)
 
             if settings.blockStarts {
-                for seg in plan.segments where seg.block.isScheduled {
+                for seg in plan.segments where seg.block.isScheduled || seg.block.isMidnightClose {
+                    // Tonight's sleep and the big blocks always notify. (Last night's sleep, at 00:00, never does.)
                     let b = seg.block
+                    let always = b.isMidnightClose || seg.isBig
                     let pending = b.actionableItems.filter { day.checks[$0.id]?.done != true }
                     let hasWork = !pending.isEmpty || b.isGym
-                    if !hasWork && !(settings.includeEmptyBlocks && b.items.isEmpty) { continue }
+                    if !always && !hasWork && !(settings.includeEmptyBlocks && b.items.isEmpty) { continue }
 
                     let fire = seg.start.addingTimeInterval(-Double(settings.leadMinutes) * 60)
                     guard fire > now else { continue }
                     out.append(PlannedNotification(
                         id: "blk|\(plan.date)|\(b.id)", kind: .blockStart, fire: fire,
                         title: settings.leadMinutes > 0 ? "\(b.displayTitle) in \(settings.leadMinutes) min" : b.displayTitle,
-                        body: body(for: b, pending: pending), date: plan.date, dow: dow, blockID: b.id, pendingItems: pending))
+                        body: b.isMidnightClose ? "Time for bed." : body(for: b, pending: pending), date: plan.date, dow: dow, blockID: b.id, pendingItems: pending))
                 }
             }
 

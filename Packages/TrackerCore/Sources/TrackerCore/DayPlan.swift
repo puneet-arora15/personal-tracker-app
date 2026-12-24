@@ -7,6 +7,8 @@ public struct Segment: Hashable, Identifiable, Sendable {
     public var end: Date
     public var id: String { block.id }
     public var duration: TimeInterval { end.timeIntervalSince(start) }
+    /// A long stretch such as Work. These are always notified, even with nothing left to tick.
+    public var isBig: Bool { duration >= 2 * 3600 }
     public func contains(_ date: Date) -> Bool { date >= start && date < end }
 }
 

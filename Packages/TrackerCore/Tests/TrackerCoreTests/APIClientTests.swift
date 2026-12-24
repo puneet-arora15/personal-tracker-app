@@ -128,6 +128,8 @@ final class APIClientTests: XCTestCase {
         try await api.updateTodo(id: 3, due: "")
         XCTAssertEqual(t.bodyJSON().keys.sorted(), ["due"])
         XCTAssertEqual(t.last.url?.path, "/api/todos/3")
+        try await api.updateTodo(id: 3, sectionId: 7)
+        XCTAssertEqual(t.bodyJSON() as? [String: Int], ["sectionId": 7])
     }
 
     // MARK: decoding real server responses

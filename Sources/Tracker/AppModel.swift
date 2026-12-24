@@ -4,7 +4,6 @@ import TrackerCore
 import UIKit
 
 struct DeepLink: Equatable { var date: String; var blockID: String? }
-struct RestState: Equatable { var end: Date; var label: String }
 
 enum Haptics {
     static func tick() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
@@ -41,6 +40,7 @@ final class AppModel {
     var plans: [String: GymPlan] = [:]
     var days: [String: DayData] = [:]
     var todos: [Todo] = []
+    var todoSections: [TodoSection] = []
     var weightHistory: [WeightPoint] = []
     var badminton: [String: Set<Int>] = [:]       // week start → days with badminton
     var loading: Set<String> = []
@@ -52,6 +52,8 @@ final class AppModel {
     var deepLink: DeepLink?
     var configured: Bool { api != nil }
 
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshStarted = Date.distantPast
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     @ObservationIgnored private var restTask: Task<Void, Never>?
@@ -60,6 +62,7 @@ final class AppModel {
 
     var today: String { DateKey.string(from: Date(), calendar: calendar) }
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
+    var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
     var supportsPlanApply: Bool { capabilities?.has("plan-apply") ?? false }
 
     // MARK: lifecycle
@@ -70,6 +73,7 @@ final class AppModel {
         started = true
         loadSettings()
         NotificationService.shared.setUp()
+        await syncLiveActivity()   // clears one left over from an earlier run
         rebuildAPI()
         await refreshAll()
         startTicker()
@@ -101,9 +105,10 @@ final class AppModel {
         SecretStore.deletePhoneKey()
         phoneKey = ""
         signInNotice = notice
+        refreshTask = nil   // signing in again must start its own refresh
         api = nil
         capabilities = nil
-        plans = [:]; days = [:]; todos = []; weightHistory = []; badminton = [:]
+        plans = [:]; days = [:]; todos = []; todoSections = []; weightHistory = []; badminton = [:]
         stopRest()
         await NotificationService.shared.replaceAll(with: [])
         await syncSystemSurfaces()
@@ -115,15 +120,27 @@ final class AppModel {
         api = a
     }
 
+    /// Launching the app asks for a refresh twice (start, then becoming active); the second waits for the first.
+    /// An older one is not waited for: it may have been cut off while the app was in the background.
     func refreshAll() async {
+        if let refreshTask, Date().timeIntervalSince(refreshStarted) < 5 { return await refreshTask.value }
+        let task = Task { await refreshEverything() }
+        refreshTask = task
+        refreshStarted = Date()
+        await task.value
+        if refreshTask == task { refreshTask = nil }
+    }
+
+    private func refreshEverything() async {
         guard let api else { return }
+        // First, because what the server supports decides what the other requests ask for.
         capabilities = (try? await api.capabilities()) ?? nil
         rebuildAPI()
-        if plans.isEmpty { plans = (try? await self.api?.gymPlans()) ?? [:] }
+        async let todos: Void = loadTodos()
+        async let plans: Void = loadPlans()
         await loadDay(selectedDate)
-        await loadTodos()
         await loadAhead()
-        await loadPlans()
+        _ = await (todos, plans)
         await askForNotificationsOnce()
         await syncSystemSurfaces()
     }
@@ -139,6 +156,7 @@ final class AppModel {
     /// Called whenever the app becomes active.
     func didBecomeActive() async {
         guard started else { return }
+        await syncLiveActivity()   // a rest that ended while the app was suspended goes before the network calls
         if selectedDate < today && !days.keys.contains(selectedDate) { selectedDate = today }
         await refreshAll()
         startTicker()
@@ -165,6 +183,7 @@ final class AppModel {
         guard let api else { return }
         loading.insert(date)
         defer { loading.remove(date) }
+        async let week: Void = loadWeek(containing: date)
         do {
             async let b = api.schedule(date: date)
             async let c = api.checks(date: date)
@@ -175,7 +194,7 @@ final class AppModel {
         } catch {
             report(error)
         }
-        await loadWeek(containing: date)
+        await week
     }
 
     func loadWeek(containing date: String) async {
@@ -194,15 +213,19 @@ final class AppModel {
         guard let api else { return }
         for offset in 1...2 {
             let key = DateKey.adding(days: offset, to: today, calendar: calendar)
-            if days[key] == nil, let blocks = try? await api.schedule(date: key), let checks = try? await api.checks(date: key) {
-                days[key] = DayData(blocks: blocks, checks: checks)
-            }
+            guard days[key] == nil else { continue }
+            async let b = api.schedule(date: key)
+            async let c = api.checks(date: key)
+            if let (blocks, checks) = try? await (b, c) { days[key] = DayData(blocks: blocks, checks: checks) }
         }
     }
 
     func loadTodos() async {
         guard let api else { return }
-        do { todos = try await api.todos() } catch { report(error) }
+        do {
+            todos = try await api.todos()
+            if supportsTodoSections { todoSections = try await api.todoSections() }
+        } catch { report(error) }
     }
 
     // MARK: derived
@@ -221,6 +244,8 @@ final class AppModel {
 
     func todosDue(on date: String) -> [Todo] { todos.filter { $0.due == date && !$0.done } }
 
+    private func dow(_ date: String) -> Int { DateKey.dow(date, calendar: calendar) }
+
     // MARK: ticks
 
     func toggleCheck(date: String, item: Item) async {
@@ -230,7 +255,7 @@ final class AppModel {
         days[date] = d
         Haptics.tick()
         do {
-            let r = try await api.toggleCheck(date: date, dow: DateKey.dow(date, calendar: calendar), item: item)
+            let r = try await api.toggleCheck(date: date, dow: dow(date), item: item)
             days[date]?.checks[item.id] = r.done ? r : nil
         } catch {
             days[date]?.checks[item.id] = was ? CheckState(done: true) : nil
@@ -273,7 +298,7 @@ final class AppModel {
         var s = setData(date: date, ex: ex, index: index)
         s.reps = reps; s.weight = weight; s.isPR = reps > ex.reps || weight > ex.weight
         days[date]?.gym.sets[key] = s
-        do { _ = try await api.saveSet(date: date, dow: DateKey.dow(date, calendar: calendar), ex: ex, setIndex: index, reps: reps, weight: weight) }
+        do { _ = try await api.saveSet(date: date, dow: dow(date), ex: ex, setIndex: index, reps: reps, weight: weight) }
         catch { days[date]?.gym.sets[key] = prev; report(error) }
     }
 
@@ -287,7 +312,7 @@ final class AppModel {
         days[date]?.gym.sets[key] = s
         Haptics.tick()
         do {
-            let r = try await api.toggleSetDone(date: date, dow: DateKey.dow(date, calendar: calendar), ex: ex, setIndex: index, reps: reps, weight: weight)
+            let r = try await api.toggleSetDone(date: date, dow: dow(date), ex: ex, setIndex: index, reps: reps, weight: weight)
             days[date]?.gym.sets[key]?.done = r.done
             days[date]?.gym.sets[key]?.isPR = r.isPR
             if r.done { Haptics.success(); startRest(label: ex.name) }
@@ -304,7 +329,7 @@ final class AppModel {
         guard let api else { return }
         let prev = days[date]?.gym.cardio[c.id]
         days[date]?.gym.cardio[c.id] = CardioData(actual: actual, done: cardio(date: date, c).done)
-        do { try await api.saveCardio(date: date, dow: DateKey.dow(date, calendar: calendar), cardio: c, actual: actual) }
+        do { try await api.saveCardio(date: date, dow: dow(date), cardio: c, actual: actual) }
         catch { days[date]?.gym.cardio[c.id] = prev; report(error) }
     }
 
@@ -314,7 +339,7 @@ final class AppModel {
         days[date]?.gym.cardio[c.id] = CardioData(actual: actual, done: !prev.done)
         Haptics.tick()
         do {
-            let done = try await api.toggleCardioDone(date: date, dow: DateKey.dow(date, calendar: calendar), cardio: c, actual: actual)
+            let done = try await api.toggleCardioDone(date: date, dow: dow(date), cardio: c, actual: actual)
             days[date]?.gym.cardio[c.id] = CardioData(actual: actual, done: done)
         } catch { days[date]?.gym.cardio[c.id] = prev; report(error) }
         scheduleSync()
@@ -325,10 +350,10 @@ final class AppModel {
         do { try await api?.saveNote(date: date, exercise: exercise, note: note) } catch { report(error) }
     }
 
-    // MARK: rest timer (shown in the Dynamic Island too)
+    // MARK: rest timer (the app's only Live Activity)
 
     func startRest(label: String, seconds: Int = 90) {
-        let r = RestState(end: Date().addingTimeInterval(Double(seconds)), label: label)
+        let r = RestState(label: label, start: Date(), seconds: seconds)
         rest = r
         restTask?.cancel()
         restTask = Task { [weak self] in
@@ -336,12 +361,13 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             self?.rest = nil
             Haptics.warn()
-            await self?.syncSystemSurfaces()
+            await self?.syncLiveActivity()
         }
-        Task { await syncSystemSurfaces() }
+        // Straight away: iOS only lets the app start an activity while it is on screen.
+        Task { await syncLiveActivity() }
     }
 
-    func stopRest() { restTask?.cancel(); rest = nil; scheduleSync() }
+    func stopRest() { restTask?.cancel(); rest = nil; Task { await syncLiveActivity() } }
 
     // MARK: weight
 
@@ -362,21 +388,37 @@ final class AppModel {
 
     // MARK: to-dos
 
-    func addTodo(title: String, due: String?, priority: String) async {
+    func addTodo(title: String, due: String?, priority: String, sectionId: Int? = nil) async {
         guard let api else { return }
-        do { try await api.addTodo(title: title, due: due, priority: priority); await loadTodos() } catch { report(error) }
+        do { try await api.addTodo(title: title, due: due, priority: priority, sectionId: sectionId); await loadTodos() } catch { report(error) }
     }
 
-    func updateTodo(_ t: Todo, title: String? = nil, due: String? = nil, priority: String? = nil, done: Bool? = nil) async {
+    func updateTodo(_ t: Todo, title: String? = nil, due: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil) async {
         guard let api else { return }
         if let i = todos.firstIndex(where: { $0.id == t.id }), let done { todos[i].done = done }
-        do { try await api.updateTodo(id: t.id, title: title, due: due, priority: priority, done: done); await loadTodos() } catch { report(error); await loadTodos() }
+        do { try await api.updateTodo(id: t.id, title: title, due: due, priority: priority, done: done, sectionId: sectionId); await loadTodos() } catch { report(error); await loadTodos() }
     }
 
     func deleteTodo(_ t: Todo) async {
         guard let api else { return }
         todos.removeAll { $0.id == t.id }
         do { try await api.deleteTodo(id: t.id) } catch { report(error); await loadTodos() }
+    }
+
+    func addTodoSection(name: String) async { await editSections { try await $0.addTodoSection(name: name) } }
+    func renameTodoSection(_ s: TodoSection, to name: String) async { await editSections { try await $0.renameTodoSection(id: s.id, name: name) } }
+    func deleteTodoSection(_ s: TodoSection) async { await editSections { try await $0.deleteTodoSection(id: s.id) } }
+
+    func moveTodoSection(_ s: TodoSection, by step: Int) async {
+        guard let moved = todoSections.moving(s.id, by: step) else { return }
+        todoSections = moved
+        await editSections { try await $0.orderTodoSections(ids: moved.map(\.id)) }
+    }
+
+    private func editSections(_ change: (TrackerAPI) async throws -> Void) async {
+        guard let api else { return }
+        do { try await change(api) } catch { report(error) }
+        await loadTodos()
     }
 
     // MARK: planning
@@ -432,16 +474,13 @@ final class AppModel {
             await NotificationService.shared.replaceAll(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings))
         }
 
-        guard liveActivityEnabled else { await LiveActivityService.shared.end(); return }
+        await syncLiveActivity()
+    }
 
-        // What's on now (nil while asleep, or if today isn't loaded yet).
-        var state = plan(for: today).flatMap { LiveActivityPlanner.state(plan: $0, progress: progress(for: today), now: now) }
-        // A running gym rest always wins — even outside a scheduled block — so the island shows it.
-        if let r = rest, r.end > now {
-            if var s = state { s.restEnd = r.end; s.restLabel = r.label; state = s }
-            else { state = LiveActivityPlanner.rest(label: r.label, until: r.end, now: now, progress: progress(for: today)) }
-        }
-        await LiveActivityService.shared.sync(state, dayLabel: DateKey.dayNames[DateKey.dow(today, calendar: calendar)])
+    /// The Live Activity is only ever the gym rest timer; schedule blocks are notifications.
+    private func syncLiveActivity() async {
+        let running = rest.flatMap { $0.isOver(at: Date()) ? nil : $0 }
+        await LiveActivityService.shared.sync(liveActivityEnabled ? running : nil)
     }
 
     // MARK: errors

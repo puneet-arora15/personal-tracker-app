@@ -26,6 +26,7 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
     public var dueTime: String?
     public var priority: String?
     public var done: Bool?
+    public var sectionId: Int?             // to-do ops; TodoSection.none takes it out of its section
     /// add_block inside another block: also create a "<title> (cont.)" block that resumes afterwards. Default true.
     public var resume: Bool?
     // Gym plan ops. `title` is the exercise name; `position` is only sent back by the server's undo list.
@@ -41,18 +42,18 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
     public var blockKey: String?
 
     enum CodingKeys: String, CodingKey {
-        case op, summary, date, blockId, todoId, time, endTime, title, emoji, note, items, due, dueTime, priority, done, resume
+        case op, summary, date, blockId, todoId, time, endTime, title, emoji, note, items, due, dueTime, priority, done, sectionId, resume
         case gymKey, exerciseId, sets, reps, weight, unit, position, days, blockKey
     }
 
     public init(_ op: Kind, summary: String? = nil, date: String? = nil, blockId: Int? = nil, todoId: Int? = nil,
                 time: String? = nil, endTime: String? = nil, title: String? = nil, emoji: String? = nil, note: String? = nil,
-                items: [Item]? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, resume: Bool? = nil,
+                items: [Item]? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil, resume: Bool? = nil,
                 gymKey: String? = nil, exerciseId: String? = nil, sets: Int? = nil, reps: Int? = nil, weight: Double? = nil, unit: String? = nil,
                 days: [String]? = nil, blockKey: String? = nil) {
         self.op = op; self.summary = summary; self.date = date; self.blockId = blockId; self.todoId = todoId
         self.time = time; self.endTime = endTime; self.title = title; self.emoji = emoji; self.note = note
-        self.items = items; self.due = due; self.dueTime = dueTime; self.priority = priority; self.done = done; self.resume = resume
+        self.items = items; self.due = due; self.dueTime = dueTime; self.priority = priority; self.done = done; self.sectionId = sectionId; self.resume = resume
         self.gymKey = gymKey; self.exerciseId = exerciseId; self.sets = sets; self.reps = reps; self.weight = weight; self.unit = unit
         self.days = days; self.blockKey = blockKey
     }
@@ -123,7 +124,7 @@ public struct PlanChatRequest: Codable, Sendable {
     public var timezone: String
     public var history: [PlanChatTurn]
     /// Kinds of op this app can read. The server never proposes one that isn't listed, because an unknown op fails the whole reply.
-    public var supports = ["gym-ops", "week-ops"]
+    public var supports = ["gym-ops", "week-ops", "todo-sections"]
     public init(message: String, date: String, today: String, timezone: String, history: [PlanChatTurn] = []) {
         self.message = message; self.date = date; self.today = today; self.timezone = timezone; self.history = history
     }

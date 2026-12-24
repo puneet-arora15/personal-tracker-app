@@ -54,7 +54,7 @@ final class PlanOpTests: XCTestCase {
     func testChatRequestSaysWhichOpsTheAppCanRead() throws {
         let data = try JSONEncoder().encode(PlanChatRequest(message: "x", date: "d", today: "d", timezone: "UTC"))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops", "week-ops"])
+        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops", "week-ops", "todo-sections"])
     }
 
     func testMissingOpsAndReplyDecodeAsEmpty() throws {

@@ -125,6 +125,33 @@ final class ContractTests: XCTestCase {
         XCTAssertFalse(remaining.contains { $0.id == t.id })
     }
 
+    func testTodoSectionsRoundTrip() async throws {
+        guard try await api.capabilities()?.has("todo-sections") == true else { return }   // server predates sections
+        let home = try await api.addTodoSection(name: "Contract home"), work = try await api.addTodoSection(name: "Contract work")
+        do { try await api.addTodoSection(name: "contract HOME"); XCTFail("a repeated name was accepted") }
+        catch { XCTAssertEqual(error.localizedDescription, "You already have a section called “contract HOME”") }
+
+        let t = try await api.addTodo(title: "Fix tap", sectionId: home.id)
+        XCTAssertEqual(t.sectionId, home.id)
+        try await api.updateTodo(id: t.id, sectionId: TodoSection.none)
+        var saved = try await api.todos().first { $0.id == t.id }
+        XCTAssertNil(saved?.sectionId)
+        try await api.updateTodo(id: t.id, sectionId: work.id)
+
+        try await api.renameTodoSection(id: work.id, name: "Contract office")
+        let moved = try await api.todoSections().moving(work.id, by: -1)
+        try await api.orderTodoSections(ids: XCTUnwrap(moved).map(\.id))
+        let names = try await api.todoSections().map(\.name)
+        XCTAssertEqual(names, ["Contract office", "Contract home"])
+
+        try await api.deleteTodoSection(id: work.id)
+        saved = try await api.todos().first { $0.id == t.id }
+        XCTAssertNotNil(saved, "deleting a section keeps its to-dos")
+        XCTAssertNil(saved?.sectionId)
+        try await api.deleteTodo(id: t.id)
+        try await api.deleteTodoSection(id: home.id)
+    }
+
     func testWeightRoundTrip() async throws {
         try await api.saveWeight(date: day, kg: 80.4)
         let saved = try await api.weight(date: day)
