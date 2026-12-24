@@ -13,6 +13,7 @@ Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo 
 - Times are wall-clock via `DateKey.instant` (never add minutes to midnight: DST).
 - Today's server **500s on unknown fields** in `PUT /api/schedule/:id` — never send `endTime` unless `capabilities` has `block-end-times` (`TrackerAPI.sendsEndTime`).
 - Reps are whole 0–99, weight ≤ 99.99 (`InputRules`); the server rejects more.
+- Sign-in: `SignIn.swift` calls Firebase's REST API (no SDK), then `POST /api/session` swaps the ID token for this phone's own `trk_` key. A 401 with that key signs the app out; a 401 with a pasted shared key does not. Never store the phone key outside the Keychain.
 - `docs/schedule-editor-vectors.json` is generated: `EXPORT_VECTORS=1 swift test --filter VectorTests`. The backend must match it; a test fails when it is stale.
 
 ## xtool workaround (do not remove)
