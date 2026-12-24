@@ -41,6 +41,7 @@ final class AppModel {
     var plans: [String: GymPlan] = [:]
     var days: [String: DayData] = [:]
     var todos: [Todo] = []
+    var todoSections: [TodoSection] = []
     var weightHistory: [WeightPoint] = []
     var badminton: [String: Set<Int>] = [:]       // week start → days with badminton
     var loading: Set<String> = []
@@ -60,6 +61,7 @@ final class AppModel {
 
     var today: String { DateKey.string(from: Date(), calendar: calendar) }
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
+    var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
     var supportsPlanApply: Bool { capabilities?.has("plan-apply") ?? false }
 
     // MARK: lifecycle
@@ -103,7 +105,7 @@ final class AppModel {
         signInNotice = notice
         api = nil
         capabilities = nil
-        plans = [:]; days = [:]; todos = []; weightHistory = []; badminton = [:]
+        plans = [:]; days = [:]; todos = []; todoSections = []; weightHistory = []; badminton = [:]
         stopRest()
         await NotificationService.shared.replaceAll(with: [])
         await syncSystemSurfaces()
@@ -202,7 +204,10 @@ final class AppModel {
 
     func loadTodos() async {
         guard let api else { return }
-        do { todos = try await api.todos() } catch { report(error) }
+        do {
+            todos = try await api.todos()
+            if supportsTodoSections { todoSections = try await api.todoSections() }
+        } catch { report(error) }
     }
 
     // MARK: derived
@@ -362,21 +367,37 @@ final class AppModel {
 
     // MARK: to-dos
 
-    func addTodo(title: String, due: String?, priority: String) async {
+    func addTodo(title: String, due: String?, priority: String, sectionId: Int? = nil) async {
         guard let api else { return }
-        do { try await api.addTodo(title: title, due: due, priority: priority); await loadTodos() } catch { report(error) }
+        do { try await api.addTodo(title: title, due: due, priority: priority, sectionId: sectionId); await loadTodos() } catch { report(error) }
     }
 
-    func updateTodo(_ t: Todo, title: String? = nil, due: String? = nil, priority: String? = nil, done: Bool? = nil) async {
+    func updateTodo(_ t: Todo, title: String? = nil, due: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil) async {
         guard let api else { return }
         if let i = todos.firstIndex(where: { $0.id == t.id }), let done { todos[i].done = done }
-        do { try await api.updateTodo(id: t.id, title: title, due: due, priority: priority, done: done); await loadTodos() } catch { report(error); await loadTodos() }
+        do { try await api.updateTodo(id: t.id, title: title, due: due, priority: priority, done: done, sectionId: sectionId); await loadTodos() } catch { report(error); await loadTodos() }
     }
 
     func deleteTodo(_ t: Todo) async {
         guard let api else { return }
         todos.removeAll { $0.id == t.id }
         do { try await api.deleteTodo(id: t.id) } catch { report(error); await loadTodos() }
+    }
+
+    func addTodoSection(name: String) async { await editSections { try await $0.addTodoSection(name: name) } }
+    func renameTodoSection(_ s: TodoSection, to name: String) async { await editSections { try await $0.renameTodoSection(id: s.id, name: name) } }
+    func deleteTodoSection(_ s: TodoSection) async { await editSections { try await $0.deleteTodoSection(id: s.id) } }
+
+    func moveTodoSection(_ s: TodoSection, by step: Int) async {
+        guard let moved = todoSections.moving(s.id, by: step) else { return }
+        todoSections = moved
+        await editSections { try await $0.orderTodoSections(ids: moved.map(\.id)) }
+    }
+
+    private func editSections(_ change: (TrackerAPI) async throws -> Void) async {
+        guard let api else { return }
+        do { try await change(api) } catch { report(error) }
+        await loadTodos()
     }
 
     // MARK: planning

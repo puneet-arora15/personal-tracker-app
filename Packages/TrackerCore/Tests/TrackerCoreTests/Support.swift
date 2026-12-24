@@ -96,7 +96,7 @@ final class FakeServer: Transport, @unchecked Sendable {
         case ("GET", "/todos"):
             return ok(try! JSONSerialization.jsonObject(with: JSONEncoder().encode(todos)))
         case ("POST", "/todos"):
-            let t = Todo(id: nextID, title: body["title"] as! String, due: body["due"] as? String, priority: (body["priority"] as? String) ?? "normal")
+            let t = Todo(id: nextID, title: body["title"] as! String, due: body["due"] as? String, priority: (body["priority"] as? String) ?? "normal", sectionId: body["sectionId"] as? Int)
             nextID += 1; todos.append(t)
             return ok(try! JSONSerialization.jsonObject(with: JSONEncoder().encode(t)), 201)
         default: break
@@ -110,6 +110,7 @@ final class FakeServer: Transport, @unchecked Sendable {
                 if let d = body["done"] as? Bool { todos[i].done = d }
                 if let t = body["title"] as? String { todos[i].title = t }
                 if let d = body["due"] as? String { todos[i].due = d.isEmpty ? nil : d }
+                if let s = body["sectionId"] as? Int { todos[i].sectionId = s == TodoSection.none ? nil : s }
                 return ok(["id": id])
             }
             if method == "DELETE" { todos.remove(at: i); return ok(["ok": true]) }

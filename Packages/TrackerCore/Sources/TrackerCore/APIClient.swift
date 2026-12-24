@@ -199,25 +199,42 @@ public struct TrackerAPI: Sendable {
     public func todos(status: String = "all") async throws -> [Todo] { try await call([Todo].self, "GET", "/todos", query: ["status": status]) }
 
     @discardableResult
-    public func addTodo(title: String, due: String? = nil, dueTime: String? = nil, priority: String = "normal", source: String = "app") async throws -> Todo {
+    public func addTodo(title: String, due: String? = nil, dueTime: String? = nil, priority: String = "normal", sectionId: Int? = nil, source: String = "app") async throws -> Todo {
         var body: [String: Any] = ["title": title, "priority": priority, "source": source]
         if let due { body["due"] = due }
         if let dueTime { body["dueTime"] = dueTime }
+        if let sectionId { body["sectionId"] = sectionId }
         return try await call(Todo.self, "POST", "/todos", body: body)
     }
 
-    /// Any field left nil is unchanged; pass `due: ""` to clear the date.
-    public func updateTodo(id: Int, title: String? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil) async throws {
+    /// Any field left nil is unchanged; pass `due: ""` to clear the date and `sectionId: TodoSection.none` to take it out of its section.
+    public func updateTodo(id: Int, title: String? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil) async throws {
         var body: [String: Any] = [:]
         if let title { body["title"] = title }
         if let due { body["due"] = due }
         if let dueTime { body["dueTime"] = dueTime }
         if let priority { body["priority"] = priority }
         if let done { body["done"] = done }
+        if let sectionId { body["sectionId"] = sectionId }
         try await send("PATCH", "/todos/\(id)", body: body)
     }
 
     public func deleteTodo(id: Int) async throws { try await send("DELETE", "/todos/\(id)") }
+
+    // MARK: To-do sections (servers with the `todo-sections` capability)
+
+    public func todoSections() async throws -> [TodoSection] { try await call([TodoSection].self, "GET", "/todo-sections") }
+
+    @discardableResult
+    public func addTodoSection(name: String) async throws -> TodoSection { try await call(TodoSection.self, "POST", "/todo-sections", body: ["name": name]) }
+
+    public func renameTodoSection(id: Int, name: String) async throws { try await send("PATCH", "/todo-sections/\(id)", body: ["name": name]) }
+
+    /// `ids` must be every section, in the new order.
+    public func orderTodoSections(ids: [Int]) async throws { try await send("PUT", "/todo-sections/order", body: ["ids": ids]) }
+
+    /// The section's to-dos stay, without a section.
+    public func deleteTodoSection(id: Int) async throws { try await send("DELETE", "/todo-sections/\(id)") }
 
     /// The original chat: turns a message into new to-dos. Returns their titles.
     public func chatToTodos(_ message: String) async throws -> [String] {
