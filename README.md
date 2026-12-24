@@ -34,6 +34,14 @@ The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`
 - **Live Activity** is only the gym **rest timer**: it appears when you confirm a set and counts down to the next one.
 - iOS only lets an app end a Live Activity while the app is running. If the phone is locked when a rest ends, the activity changes to "Rest over" and goes away the next time you open the app (or swipe it off).
 
+## Adding to-dos with Siri
+
+1. In Apple's Reminders app, make a list called **Tracker**.
+2. In this app, turn on **More → Settings → Import from Reminders** and allow access.
+3. Say *"Hey Siri, add buy milk to my Tracker list"*. It becomes a to-do the next time you open the app, with its date, time, notes and priority.
+
+Only that list is read, and nothing in Reminders is changed: ticking or editing one does not affect the other. Each reminder is imported once, a repeating one included. If the server can't be reached, the import is tried again the next time the app refreshes.
+
 ## Project layout
 
 ```

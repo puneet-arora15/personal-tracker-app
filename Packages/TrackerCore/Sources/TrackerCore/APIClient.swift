@@ -201,6 +201,15 @@ public struct TrackerAPI: Sendable {
         return try await call(Todo.self, "POST", "/todos", body: body)
     }
 
+    /// Safe to repeat: the server adds one to-do per key and confirms the key either way.
+    func importTodo(_ r: ImportableReminder) async throws {
+        struct R: Decodable { var importKey: String }
+        var body: [String: Any] = ["title": r.title, "notes": r.notes, "priority": r.priority, "source": "reminders", "importKey": r.key]
+        if let due = r.due { body["due"] = due }
+        if let dueTime = r.dueTime { body["dueTime"] = dueTime }
+        guard try await call(R.self, "POST", "/todos", body: body).importKey == r.key else { throw APIError.unexpectedResponse }
+    }
+
     /// Any field left nil is unchanged; pass `due: ""` to clear the date and `sectionId: TodoSection.none` to take it out of its section.
     public func updateTodo(id: Int, title: String? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil) async throws {
         var body: [String: Any] = [:]
