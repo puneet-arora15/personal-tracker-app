@@ -16,9 +16,42 @@ final class ReminderImportTests: XCTestCase {
     /// Answers like the server: confirms the key it was sent.
     func confirm(_ r: URLRequest) -> (Int, String) { (201, #"{"id":1,"title":"x","importKey":"\#(t.bodyJSON(r)["importKey"] as? String ?? "")"}"#) }
 
-    func testOnlyTheTrackerList() {
-        for name in ["Tracker", "tracker", " Tracker "] { XCTAssertTrue(ReminderImport.isTrackerList(name), name) }
-        for name in ["", "Reminders", "Tracker 2", "Fitness tracker"] { XCTAssertFalse(ReminderImport.isTrackerList(name), name) }
+    func testOnlyTheToDoAndGroceryLists() {
+        for name in ["To Do", "To-Do", "Todo", "to do", " TO DO ", "To‑do", "To Do List"] { XCTAssertEqual(ImportList(title: name), .toDo, name) }
+        for name in ["Grocery", "Groceries", "grocery list", "Groceries 🛒"] { XCTAssertEqual(ImportList(title: name), .groceries, name) }
+        for name in ["", "Reminders", "Tracker", "To Do 2", "Work to do", "Shopping"] { XCTAssertNil(ImportList(title: name), name) }
+    }
+
+    func groceries(_ id: String) -> ImportableReminder { ImportableReminder(list: .groceries, sharedID: id, localID: "local-\(id)", title: "Milk") }
+
+    func testGroceriesGoInTheirSectionWhichIsMadeOnce() async {
+        t.handler = { [self] r in
+            guard r.url?.path == "/api/todo-sections" else { return confirm(r) }
+            return r.httpMethod == "GET" ? (200, #"[{"id":4,"name":"Home"}]"#) : (201, #"{"id":7,"name":"Groceries"}"#)
+        }
+        let out = await ReminderImport.run([reminder("a"), groceries("b"), groceries("c")], sent: [], api: api)
+        XCTAssertNil(out.error)
+        let todos = t.requests.filter { $0.url?.path == "/api/todos" }
+        XCTAssertEqual(todos.map { t.bodyJSON($0)["sectionId"] as? Int }, [nil, 7, 7])
+        XCTAssertEqual(t.requests.count, 5, "sections are read once and made once")
+
+        t.requests = []
+        _ = await ReminderImport.run([groceries("b")], sent: out.sent, api: api)
+        XCTAssertEqual(t.requests.count, 0, "a deleted section only comes back with a new grocery")
+    }
+
+    func testAnExistingGrocerySectionIsUsed() async {
+        t.handler = { [self] r in r.url?.path == "/api/todo-sections" ? (200, #"[{"id":4,"name":"grocery"}]"#) : confirm(r) }
+        _ = await ReminderImport.run([groceries("b")], sent: [], api: api)
+        XCTAssertEqual(t.requests.map(\.httpMethod), ["GET", "POST"])
+        XCTAssertEqual(t.bodyJSON()["sectionId"] as? Int, 4)
+    }
+
+    func testGroceriesWaitWhenTheirSectionCannotBeMadeButToDosDoNot() async {
+        t.handler = { [self] r in r.url?.path == "/api/todo-sections" ? (409, #"{"error":"no"}"#) : confirm(r) }
+        let out = await ReminderImport.run([groceries("b"), reminder("a")], sent: [], api: api)
+        XCTAssertNotNil(out.error)
+        XCTAssertEqual(out.sent, ["a", "local-a"])
     }
 
     func testSendsEachReminderOnce() async {

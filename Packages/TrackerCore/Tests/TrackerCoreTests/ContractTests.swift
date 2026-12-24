@@ -169,6 +169,22 @@ final class ContractTests: XCTestCase {
         try await api.deleteTodo(id: t.id)
     }
 
+    func testGroceriesAreImportedIntoTheirSection() async throws {
+        guard try await api.capabilities().has(ReminderImport.capability) else { return }
+        for item in ["Milk", "Eggs"] {
+            let r = ImportableReminder(list: .groceries, sharedID: "contract-\(UUID().uuidString)", localID: "local", title: item)
+            let out = await ReminderImport.run([r], sent: [], api: api)
+            XCTAssertNil(out.error)
+        }
+        let made = try await api.todoSections().filter { $0.name == "Groceries" }
+        XCTAssertEqual(made.count, 1)
+        let section = try XCTUnwrap(made.first)
+        let saved = try await api.todos().filter { $0.sectionId == section.id }
+        XCTAssertEqual(Set(saved.map(\.title)), ["Milk", "Eggs"])
+        for t in saved { try await api.deleteTodo(id: t.id) }
+        try await api.deleteTodoSection(id: section.id)
+    }
+
     func testWeightRoundTrip() async throws {
         try await api.saveWeight(date: day, kg: 80.4)
         let saved = try await api.weight(date: day)

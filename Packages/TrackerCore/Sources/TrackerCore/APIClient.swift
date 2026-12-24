@@ -202,11 +202,12 @@ public struct TrackerAPI: Sendable {
     }
 
     /// Safe to repeat: the server adds one to-do per key and confirms the key either way.
-    func importTodo(_ r: ImportableReminder) async throws {
+    func importTodo(_ r: ImportableReminder, sectionId: Int? = nil) async throws {
         struct R: Decodable { var importKey: String }
         var body: [String: Any] = ["title": r.title, "notes": r.notes, "priority": r.priority, "source": "reminders", "importKey": r.key]
         if let due = r.due { body["due"] = due }
         if let dueTime = r.dueTime { body["dueTime"] = dueTime }
+        if let sectionId { body["sectionId"] = sectionId }
         guard try await call(R.self, "POST", "/todos", body: body).importKey == r.key else { throw APIError.unexpectedResponse }
     }
 

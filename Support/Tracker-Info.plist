@@ -12,9 +12,9 @@
 	<string>Tracker listens while you dictate a message to the Plan chat.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Tracker turns what you dictate into text. This happens on your iPhone where your language allows it, otherwise Apple processes the audio.</string>
-	<!-- Importing to-dos from the "Tracker" list -->
+	<!-- Importing to-dos from the "To Do" and "Groceries" lists -->
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Tracker copies to-dos from your Reminders list called "Tracker". It doesn't read your other lists or change any reminders.</string>
+	<string>Tracker copies to-dos from your Reminders lists called "To Do" and "Groceries". It doesn't read your other lists or change any reminders.</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

@@ -1,7 +1,25 @@
 import Foundation
 
-/// An open reminder from the "Tracker" list in Apple Reminders, ready to become a to-do.
+/// The lists in Apple Reminders that are imported. No other list is read.
+public enum ImportList: Sendable {
+    case toDo, groceries
+
+    /// Siri and people write these names differently: "To-Do", "Todo", "Grocery list".
+    public init?(title: String) {
+        guard !title.contains(where: \.isNumber) else { return nil }
+        switch title.lowercased().filter(\.isLetter) {
+        case "todo", "todolist": self = .toDo
+        case "grocery", "groceries", "grocerylist", "grocerieslist": self = .groceries
+        default: return nil
+        }
+    }
+
+    public var name: String { self == .toDo ? "To Do" : "Groceries" }
+}
+
+/// An open reminder from one of those lists, ready to become a to-do.
 public struct ImportableReminder: Hashable, Sendable {
+    public var list: ImportList
     /// The id shared between the user's devices, or this phone's own id when there is no shared one.
     public var key: String
     /// This phone's id. Also remembered, in case the shared id only appears after the first sync.
@@ -13,8 +31,9 @@ public struct ImportableReminder: Hashable, Sendable {
     public var priority: String
 
     /// `priority` is the Reminders scale: 1–4 high, 5 medium, 6–9 low, 0 none.
-    public init(sharedID: String?, localID: String, title: String, notes: String = "", due: DateComponents? = nil,
+    public init(list: ImportList = .toDo, sharedID: String?, localID: String, title: String, notes: String = "", due: DateComponents? = nil,
                 priority: Int = 0, calendar: Calendar = .current) {
+        self.list = list
         key = sharedID.flatMap { $0.isEmpty ? nil : $0 } ?? localID
         self.localID = localID
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,13 +61,8 @@ public struct ImportableReminder: Hashable, Sendable {
 
 /// Copies reminders to the server's to-do list. Reminders itself is never changed.
 public enum ReminderImport {
-    public static let listName = "Tracker"
     /// The server feature this needs: it adds each key only once, so repeating a request is safe.
     public static let capability = "todo-import"
-
-    public static func isTrackerList(_ title: String) -> Bool {
-        title.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(listName) == .orderedSame
-    }
 
     public struct Outcome {
         /// Ids to pass as `sent` next time.
@@ -60,10 +74,12 @@ public enum ReminderImport {
     /// Adds every reminder not in `sent`. One only counts as sent once the server has confirmed it.
     public static func run(_ reminders: [ImportableReminder], sent: Set<String>, api: TrackerAPI) async -> Outcome {
         var out = Outcome(sent: sent.intersection(reminders.flatMap { [$0.key, $0.localID] }), error: nil)
+        var groceries: Int?
         for r in reminders where !r.title.isEmpty {
             if out.sent.isDisjoint(with: [r.key, r.localID]) {
                 do {
-                    try await api.importTodo(r)
+                    if r.list == .groceries, groceries == nil { groceries = try await groceriesSection(api) }
+                    try await api.importTodo(r, sectionId: r.list == .groceries ? groceries : nil)
                 } catch {
                     if out.error == nil { out.error = error }
                     // A refused reminder must not hold up the others; anything else would fail for them too.
@@ -74,5 +90,11 @@ public enum ReminderImport {
             out.sent.formUnion([r.key, r.localID])
         }
         return out
+    }
+
+    /// The to-do section groceries go in, made when there isn't one.
+    private static func groceriesSection(_ api: TrackerAPI) async throws -> Int {
+        if let s = try await api.todoSections().first(where: { ImportList(title: $0.name) == .groceries }) { return s.id }
+        return try await api.addTodoSection(name: ImportList.groceries.name).id
     }
 }
