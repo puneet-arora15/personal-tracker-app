@@ -40,28 +40,31 @@ struct BlockEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Title", text: $title)
-                    TextField("Emoji", text: $emoji).onChange(of: emoji) { _, v in if v.count > 2 { emoji = String(v.prefix(2)) } }
-                }
-                Section("Time") {
-                    DatePicker("Starts", selection: $start, displayedComponents: .hourAndMinute)
-                    Toggle("Set an end time", isOn: $hasEnd.animation())
-                    if hasEnd { DatePicker("Ends", selection: $end, displayedComponents: .hourAndMinute) }
-                    if original == nil && hasEnd {
-                        Toggle("Resume the block it interrupts", isOn: $resume)
+                Group {
+                    Section {
+                        TextField("Title", text: $title).font(.headline)
+                        TextField("Emoji", text: $emoji).onChange(of: emoji) { _, v in if v.count > 2 { emoji = String(v.prefix(2)) } }
+                    }
+                    Section("Time") {
+                        DatePicker("Starts", selection: $start, displayedComponents: .hourAndMinute)
+                        Toggle("Set an end time", isOn: $hasEnd.animation())
+                        if hasEnd { DatePicker("Ends", selection: $end, displayedComponents: .hourAndMinute) }
+                        if original == nil && hasEnd {
+                            Toggle("Resume the block it interrupts", isOn: $resume)
+                        }
+                    }
+                    Section("Note") { TextField("Optional", text: $note, axis: .vertical).lineLimit(1...4) }
+                    Section("Checklist") {
+                        ForEach($items) { $row in TextField("Item", text: $row.item.label) }
+                            .onDelete { items.remove(atOffsets: $0) }
+                        Button { items.append(EditableItem(item: Item(id: "", label: ""))) } label: { Label("Add item", systemImage: "plus") }
+                    }
+                    if let error { Section { Text(error).foregroundStyle(Theme.red) } }
+                    if let b = original, !b.isBookend && !b.isMidnightClose {
+                        Section { Button("Delete block", role: .destructive) { confirmDelete = true } }
                     }
                 }
-                Section("Note") { TextField("Optional", text: $note, axis: .vertical).lineLimit(1...4) }
-                Section("Checklist") {
-                    ForEach($items) { $row in TextField("Item", text: $row.item.label) }
-                        .onDelete { items.remove(atOffsets: $0) }
-                    Button { items.append(EditableItem(item: Item(id: "", label: ""))) } label: { Label("Add item", systemImage: "plus") }
-                }
-                if let error { Section { Text(error).foregroundStyle(Theme.red) } }
-                if let b = original, !b.isBookend && !b.isMidnightClose {
-                    Section { Button("Delete block", role: .destructive) { confirmDelete = true } }
-                }
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .screenBackground()
@@ -70,7 +73,7 @@ struct BlockEditorView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") { Task { await save() } }.disabled(saving || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Save") { Task { await save() } }.fontWeight(.semibold).disabled(saving || title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .confirmationDialog("Delete this block?", isPresented: $confirmDelete, titleVisibility: .visible) {

@@ -63,11 +63,15 @@ struct BlockDetailView: View {
     }
 
     private func header(_ b: Block) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(b.emoji).font(.system(size: 44))
-            Text(b.title).font(.system(.title, design: .rounded, weight: .bold))
-            Text(b.label).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
-            if !b.note.isEmpty { Text(b.note).font(.subheadline).foregroundStyle(Theme.dim).padding(.top, 2) }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 16) {
+                EmojiTile(emoji: b.emoji, size: 64)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(b.title).font(.system(.title2, design: .rounded, weight: .bold))
+                    Text(b.label).font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
+                }
+            }
+            if !b.note.isEmpty { Text(b.note).font(.subheadline).foregroundStyle(Theme.dim) }
         }
     }
 
@@ -144,15 +148,15 @@ struct ExerciseCard: View {
             if open {
                 VStack(spacing: 10) {
                     HStack {
-                        Text("SET").frame(width: 34)
-                        Text("REPS").frame(maxWidth: .infinity)
-                        Text("WEIGHT (\(ex.unit.uppercased()))").frame(maxWidth: .infinity)
+                        Text("Set").frame(width: 34)
+                        Text("Reps").frame(maxWidth: .infinity)
+                        Text("Weight (\(ex.unit))").frame(maxWidth: .infinity)
                         Spacer().frame(width: 96)
-                    }.font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(Theme.dim)
+                    }.font(.system(.caption, design: .rounded, weight: .semibold)).foregroundStyle(Theme.dim)
                     ForEach(0..<ex.sets, id: \.self) { SetRow(date: date, ex: ex, index: $0) }
                     TextField("Notes — form cues, how it felt", text: $note, axis: .vertical)
                         .lineLimit(1...4).font(.footnote).focused($noteFocused)
-                        .padding(10).background(Theme.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.vertical, 12).inputBox(focused: noteFocused, height: nil)
                         .onChange(of: noteFocused) { _, f in
                             if !f { Task { await model.saveNote(date: date, exercise: ex.id, note: note) } }
                         }
@@ -184,9 +188,9 @@ struct SetRow: View {
             Button {
                 Task { await model.confirmSet(date: date, ex: ex, index: index, reps: repsValue, weight: weightValue) }
             } label: {
-                Text(s.done ? "Done" : "Confirm").font(.caption.weight(.bold)).frame(width: 80, height: 36)
+                Text(s.done ? "Done" : "Confirm").font(.caption.weight(.bold)).frame(width: 84, height: 44)
                     .foregroundStyle(s.done ? Color.black : Color.primary)
-                    .background(s.done ? Theme.green : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(s.done ? Theme.green : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(s.done ? "Set \(index + 1) done" : "Confirm set \(index + 1)")
@@ -220,9 +224,9 @@ struct SetRow: View {
             .font(.system(.body, design: .rounded, weight: .semibold).monospacedDigit())
             .foregroundStyle(highlight ? Theme.accent : Color.primary)
             .focused($focus, equals: f)
-            .frame(height: 36)
-            .background(Theme.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(highlight ? Theme.accent : Theme.line, lineWidth: 1))
+            .frame(height: 44)
+            .background(Theme.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(highlight ? Theme.accent : Theme.line, lineWidth: 1))
             .accessibilityLabel(label)
     }
 }
@@ -244,12 +248,12 @@ struct CardioCard: View {
             }
             Spacer()
             TextField("", text: $value).keyboardType(.decimalPad).multilineTextAlignment(.center).focused($focused)
-                .frame(width: 80, height: 36).background(Theme.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(width: 72, height: 44).background(Theme.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             Text(cardio.unit).font(.caption).foregroundStyle(Theme.dim)
             Button { Task { await model.toggleCardio(date: date, cardio, actual: actual) } } label: {
-                Text(data.done ? "Done" : "Done?").font(.caption.weight(.bold)).padding(.horizontal, 10).frame(height: 36)
+                Text(data.done ? "Done" : "Done?").font(.caption.weight(.bold)).padding(.horizontal, 12).frame(height: 44)
                     .foregroundStyle(data.done ? Color.black : Color.primary)
-                    .background(data.done ? Theme.green : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(data.done ? Theme.green : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }.buttonStyle(.plain)
         }
         .card()
@@ -276,7 +280,7 @@ struct WeightSheet: View {
                 Text("Weigh-in").font(.system(.title2, design: .rounded, weight: .bold))
                 HStack(alignment: .firstTextBaseline) {
                     TextField("0.0", text: $text).keyboardType(.decimalPad).multilineTextAlignment(.center).focused($focused)
-                        .font(.system(size: 54, weight: .bold, design: .rounded)).monospacedDigit().frame(width: 180)
+                        .font(.system(size: 60, weight: .bold, design: .rounded)).monospacedDigit().frame(width: 200)
                     Text("kg").font(.title3).foregroundStyle(Theme.dim)
                 }
                 if let avg = model.average7(before: date) {
@@ -285,7 +289,7 @@ struct WeightSheet: View {
                 Button("Save") {
                     if let kg = InputRules.bodyWeightValue(text) { Task { await model.saveWeight(date: date, kg: kg); dismiss() } }
                     else { model.report(APIError.server("Enter a weight between 0 and 300 kg", status: 0)) }
-                }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                }.buttonStyle(PrimaryButtonStyle()).padding(.horizontal, 20)
                 if model.days[date]?.weight != nil {
                     Button("Clear this weigh-in", role: .destructive) { Task { await model.saveWeight(date: date, kg: nil); dismiss() } }
                 }

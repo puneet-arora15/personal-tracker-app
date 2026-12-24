@@ -83,17 +83,16 @@ struct PlanChatView: View {
 
     private var contextBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "calendar").foregroundStyle(Theme.accent)
-            Text("Planning").font(.caption.weight(.semibold)).foregroundStyle(Theme.dim)
+            Text("Planning").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
             ForEach([model.today, DateKey.adding(days: 1, to: model.today)], id: \.self) { key in
                 Button { planDate = key } label: {
-                    Text(key == model.today ? "Today" : "Tomorrow").font(.caption.weight(.bold))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
+                    Text(key == model.today ? "Today" : "Tomorrow").font(.footnote.weight(.bold))
+                        .padding(.horizontal, 14).frame(height: 36)
                         .background(planDate == key ? Theme.accent : Theme.card, in: Capsule())
                         .foregroundStyle(planDate == key ? Color.black : Color.primary)
                 }.buttonStyle(.plain)
             }
-            DatePicker("", selection: dateBinding, displayedComponents: .date).labelsHidden().scaleEffect(0.9)
+            DatePicker("", selection: dateBinding, displayedComponents: .date).labelsHidden()
             Spacer()
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -107,16 +106,24 @@ struct PlanChatView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("✨").font(.system(size: 40))
-            Text("Tell me how you want the day to change").font(.system(.title3, design: .rounded, weight: .bold))
+            Image(systemName: "sparkles").font(.system(size: 26, weight: .semibold)).foregroundStyle(.black)
+                .frame(width: 60, height: 60).background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityHidden(true)
+            Text("Tell me how you want the day to change").font(.system(.title2, design: .rounded, weight: .bold))
             Text("I'll propose edits to your schedule, tasks, gym plan and repeating week. Nothing changes until you tap Apply.")
                 .font(.subheadline).foregroundStyle(Theme.dim)
             VStack(alignment: .leading, spacing: 8) {
+                SectionLabel(text: "Try asking").padding(.top, 8)
                 ForEach(suggestions, id: \.self) { s in
                     Button { Task { await send(s) } } label: {
-                        Text(s).font(.subheadline).multilineTextAlignment(.leading).padding(.horizontal, 12).padding(.vertical, 9)
-                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+                        HStack {
+                            Text(s).font(.subheadline).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 13)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
                     }.buttonStyle(.plain)
                 }
             }
@@ -133,11 +140,11 @@ struct PlanChatView: View {
         HStack(alignment: .bottom, spacing: 10) {
             TextField("Ask for a change…", text: $input, axis: .vertical)
                 .lineLimit(1...5).focused($focused)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.vertical, 12)
+                .inputBox(focused: focused, height: nil)
                 .onSubmit { submit() }
             Button { submit() } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 34))
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 38))
                     .foregroundStyle(input.trimmingCharacters(in: .whitespaces).isEmpty || sending ? Theme.dim : Theme.accent)
             }
             .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || sending)
@@ -244,9 +251,9 @@ struct MessageView: View {
             switch message.outcome {
             case .pending:
                 HStack {
-                    Button { apply() } label: { Text("Apply \(message.ops.count) change\(message.ops.count == 1 ? "" : "s")").font(.subheadline.weight(.bold)).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                    Button("Dismiss", action: dismiss).buttonStyle(.bordered)
+                    Button { apply() } label: { Text("Apply \(message.ops.count) change\(message.ops.count == 1 ? "" : "s")") }
+                        .buttonStyle(PrimaryButtonStyle())
+                    Button("Dismiss", action: dismiss).buttonStyle(SecondaryButtonStyle()).frame(width: 104)
                 }
             case .applied(let results):
                 let failed = results.filter { !$0.ok }.count
