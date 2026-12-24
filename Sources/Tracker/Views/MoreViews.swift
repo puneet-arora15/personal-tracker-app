@@ -95,6 +95,7 @@ struct SettingsView: View {
     @State private var reviewTime = Date()
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
     @State private var connecting = false
+    @State private var report = ""
 
     var body: some View {
         Form {
@@ -129,10 +130,15 @@ struct SettingsView: View {
             Section {
                 Toggle("Live Activity (Dynamic Island)", isOn: Binding(get: { model.liveActivityEnabled }, set: { model.setLiveActivity($0) }))
                 LabeledContent("iOS permission") { Text(ActivityAuthorizationInfo().areActivitiesEnabled ? "On" : "Off").foregroundStyle(ActivityAuthorizationInfo().areActivitiesEnabled ? Theme.green : Theme.amber) }
-                if let e = LiveActivityService.shared.lastError { Text(e).font(.caption).foregroundStyle(Theme.red) }
+                if let e = LiveActivityService.shared.lastError { Text(e).font(.caption).foregroundStyle(Theme.red).textSelection(.enabled) }
                 LabeledContent("Activity now") { Text(LiveActivityService.shared.lastSummary).lineLimit(1) }
                 Button("Refresh now") { Task { await model.syncSystemSurfaces() } }
                 Button("Test: 20 s rest timer") { model.startRest(label: "Test", seconds: 20) }
+                Button("Diagnose Live Activity") { Task { report = await LiveActivityService.shared.diagnose() } }
+                if !report.isEmpty {
+                    Text(report).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    Button("Copy report") { UIPasteboard.general.string = report }
+                }
                 Button("Stop Live Activity", role: .destructive) { Task { await LiveActivityService.shared.end() } }
             } header: { Text("Dynamic Island") } footer: {
                 Text("To see it, start the test timer and then go to the Home Screen or lock the phone — iOS doesn't show an app's own activity in the island while you're inside that app. Shows what's on now with a live countdown. Starts when you open the app; it updates whenever the app gets to run (opening it, ticking items, the gym rest timer, notification buttons).")
