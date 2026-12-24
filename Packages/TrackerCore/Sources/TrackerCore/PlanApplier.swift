@@ -31,10 +31,10 @@ public struct PlanApplier: Sendable {
             _ = try await api.regenerate(date: date)
         case .addTodo:
             guard let title = op.title, !title.isEmpty else { throw ScheduleError.missing("title") }
-            try await api.addTodo(title: title, due: op.due, dueTime: op.dueTime, priority: op.priority ?? "normal", source: "chat")
+            try await api.addTodo(title: title, due: op.due, dueTime: op.dueTime, priority: op.priority ?? "normal", sectionId: op.sectionId, source: "chat")
         case .updateTodo:
             guard let id = op.todoId else { throw ScheduleError.missing("todoId") }
-            try await api.updateTodo(id: id, title: op.title, due: op.due, dueTime: op.dueTime, priority: op.priority, done: op.done)
+            try await api.updateTodo(id: id, title: op.title, due: op.due, dueTime: op.dueTime, priority: op.priority, done: op.done, sectionId: op.sectionId)
         case .completeTodo:
             guard let id = op.todoId else { throw ScheduleError.missing("todoId") }
             try await api.updateTodo(id: id, done: true)

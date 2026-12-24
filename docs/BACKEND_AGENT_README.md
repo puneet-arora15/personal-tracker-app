@@ -206,6 +206,12 @@ Add `dueTime String?` (`"HH:MM"`) to `Todo`; accept on POST/PATCH (`""` clears),
 
 ---
 
+### Sections
+
+Built, listed as `todo-sections` in capabilities. `GET/POST /api/todo-sections` (`{name}`, at most 40 characters, unique ignoring case), `PATCH/DELETE /api/todo-sections/:id`, `PUT /api/todo-sections/order` `{ids}` (every section). `sectionId` on POST/PATCH `/api/todos` and on `add_todo`/`update_todo`; `0` or `null` means no section. Deleting a section keeps its to-dos. `/plan/chat` offers `sectionId` only when the app sends `todo-sections` in `supports`.
+
+---
+
 ## 7. Tests to add
 
 In `server/api.test.js` (existing harness boots the server on a temp DB with `TEST_DATABASE_URL`; keep using it):
