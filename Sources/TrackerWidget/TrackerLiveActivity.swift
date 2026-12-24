@@ -26,7 +26,7 @@ struct TrackerLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     CountdownText(state: s).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(accent)
-                        .multilineTextAlignment(.trailing)
+                        .frame(width: 96, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
@@ -48,7 +48,12 @@ struct TrackerLiveActivity: Widget {
             } compactLeading: {
                 Text(resting ? "⏱" : s.emoji)
             } compactTrailing: {
-                CountdownText(state: s).frame(maxWidth: 54).monospacedDigit().foregroundStyle(accent)
+                // A timer Text fills whatever width it is offered, and the compact slot offers none unless told:
+                // without a fixed width it collapses and nothing is drawn.
+                CountdownText(state: s)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .frame(width: 48, alignment: .trailing)
+                    .foregroundStyle(accent)
             } minimal: {
                 Text(resting ? "⏱" : s.emoji)
             }
@@ -66,6 +71,10 @@ struct CountdownText: View {
         let now = Date()
         let target = state.isResting(at: now) ? (state.restEnd ?? state.validUntil) : state.validUntil
         Text(timerInterval: now...max(target, now.addingTimeInterval(1)), countsDown: true, showsHours: false)
+            .monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
     }
 }
 
@@ -108,7 +117,8 @@ struct LockScreenView: View {
             Spacer(minLength: 0)
             if !stale {
                 VStack(alignment: .trailing, spacing: 0) {
-                    CountdownText(state: state).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(accent).multilineTextAlignment(.trailing)
+                    CountdownText(state: state).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(accent)
+                        .frame(width: 110, alignment: .trailing)
                     Text(state.isResting(at: Date()) ? "rest" : (state.upcoming ? "to start" : "left")).font(.caption2).foregroundStyle(.secondary)
                 }.frame(maxWidth: 110)
             }
