@@ -57,11 +57,11 @@ struct BlockEditorView: View {
                     Section("Checklist") {
                         ForEach($items) { $row in TextField("Item", text: $row.item.label) }
                             .onDelete { items.remove(atOffsets: $0) }
-                        Button { items.append(EditableItem(item: Item(id: "", label: ""))) } label: { Label("Add item", systemImage: "plus") }
+                        ActionRow(title: "Add item", icon: "plus") { items.append(EditableItem(item: Item(id: "", label: ""))); return nil }
                     }
                     if let error { Section { Text(error).foregroundStyle(Theme.red) } }
                     if let b = original, !b.isBookend && !b.isMidnightClose {
-                        Section { Button("Delete block", role: .destructive) { confirmDelete = true } }
+                        Section { ActionRow(title: "Delete block", icon: "trash", role: .destructive) { confirmDelete = true; return nil } }
                     }
                 }
                 .listRowBackground(Theme.card)

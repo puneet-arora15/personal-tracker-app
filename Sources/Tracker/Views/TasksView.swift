@@ -156,19 +156,24 @@ struct TasksView: View {
 
     private func row(_ t: Todo) -> some View {
         HStack(spacing: 12) {
-            Button { Task { await model.updateTodo(t, done: !t.done) } } label: { TickBox(done: t.done, color: Theme.accent) }.buttonStyle(.plain)
+            Button { Task { await model.updateTodo(t, done: !t.done) } } label: { TickBox(done: t.done, color: Theme.accent).frame(width: 32, height: 44) }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(t.done ? "Mark not done" : "Mark done")
+            Button { editing = .edit(t) } label: { details(t) }.buttonStyle(PressableStyle())
+        }
+        .swipeActions { Button(role: .destructive) { Task { await model.deleteTodo(t) } } label: { Label("Delete", systemImage: "trash") } }
+    }
+
+    private func details(_ t: Todo) -> some View {
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(t.title).strikethrough(t.done).foregroundStyle(t.done ? Theme.dim : Color.primary)
+                Text(t.title).multilineTextAlignment(.leading).strikethrough(t.done).foregroundStyle(t.done ? Theme.dim : Color.primary)
                 if let due = t.due { Text(dueText(due, overdue: t.isOverdue(today: model.today))).font(.caption).foregroundStyle(t.isOverdue(today: model.today) ? Theme.red : Theme.dim) }
             }
             Spacer()
             if t.priority == "high" { Image(systemName: "flag.fill").font(.footnote).foregroundStyle(Theme.red).accessibilityLabel("High priority") }
         }
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .onTapGesture { editing = .edit(t) }
-        .swipeActions { Button(role: .destructive) { Task { await model.deleteTodo(t) } } label: { Label("Delete", systemImage: "trash") } }
-        .accessibilityLabel(t.title)
+        .frame(minHeight: 44)
     }
 
     private func dueText(_ key: String, overdue: Bool) -> String {
