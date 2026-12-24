@@ -47,6 +47,13 @@ struct BlockDetailView: View {
                         Button { editor = .edit(date: date, block: b) } label: { Label("Edit", systemImage: "pencil") }
                     }
                 }
+                // Number pads have no return key. Closing the keyboard also saves the field being edited.
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Close keyboard") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
             }
             .sheet(item: $editor) { BlockEditorView(target: $0) }
             .errorBanner()
