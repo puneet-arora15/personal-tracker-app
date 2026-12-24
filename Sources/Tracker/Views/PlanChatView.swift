@@ -16,10 +16,12 @@ struct ChatMessage: Identifiable, Equatable {
 /// Claude replies with a list of changes; nothing happens until you tap Apply.
 struct PlanChatView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var messages: [ChatMessage] = []
     @State private var input = ""
     @State private var sending = false
     @State private var planDate = ""
+    @State private var dictation = DictationService()
     @FocusState private var focused: Bool
 
     private let suggestions = [
@@ -71,6 +73,8 @@ struct PlanChatView: View {
             }
             .errorBanner()
             .onAppear { if planDate.isEmpty { planDate = defaultDate } }
+            .onDisappear { dictation.cancel() }
+            .onChange(of: scenePhase) { _, phase in if phase == .background { dictation.cancel() } }
         }
     }
 
@@ -112,6 +116,8 @@ struct PlanChatView: View {
             Text("Tell me how you want the day to change").font(.system(.title2, design: .rounded, weight: .bold))
             Text("I'll propose edits to your schedule, tasks, gym plan and repeating week. Nothing changes until you tap Apply.")
                 .font(.subheadline).foregroundStyle(Theme.dim)
+            Label("Tap the microphone and say everything you need to do. Each thing becomes its own task.", systemImage: "mic.fill")
+                .font(.subheadline).foregroundStyle(Theme.dim)
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "Try asking").padding(.top, 8)
                 ForEach(suggestions, id: \.self) { s in
@@ -136,18 +142,28 @@ struct PlanChatView: View {
         .padding(.top, 20)
     }
 
+    private var dictating: Bool { dictation.state != .idle }
+    private var canSend: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending && dictation.state != .finishing }
+
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            TextField("Ask for a change…", text: $input, axis: .vertical)
+            TextField(dictation.state == .listening ? "Listening…" : "Ask for a change…", text: $input, axis: .vertical)
                 .lineLimit(1...5).focused($focused)
+                .disabled(dictating)
                 .padding(.vertical, 12)
-                .inputBox(focused: focused, height: nil)
+                .inputBox(focused: focused || dictation.state == .listening, height: nil)
                 .onSubmit { submit() }
+            Button { toggleDictation() } label: {
+                Image(systemName: dictation.state == .listening ? "stop.circle.fill" : "mic.circle.fill").font(.system(size: 38))
+                    .foregroundStyle(dictation.state == .listening ? Theme.red : Color.primary)
+            }
+            .disabled(sending || dictation.state == .starting || dictation.state == .finishing)
+            .accessibilityLabel(dictation.state == .listening ? "Stop dictating" : "Dictate")
             Button { submit() } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 38))
-                    .foregroundStyle(input.trimmingCharacters(in: .whitespaces).isEmpty || sending ? Theme.dim : Theme.accent)
+                    .foregroundStyle(canSend ? Theme.accent : Theme.dim)
             }
-            .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || sending)
+            .disabled(!canSend)
             .accessibilityLabel("Send")
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -156,7 +172,26 @@ struct PlanChatView: View {
 
     // MARK: actions
 
+    private func toggleDictation() {
+        if dictation.state == .listening { Task { await dictation.finish() } }
+        else {
+            focused = false
+            Task {
+                await dictation.start(after: input, onText: { input = $0 },
+                                      onProblem: { messages.append(ChatMessage(role: .notice, text: $0)) })
+            }
+        }
+    }
+
     private func submit() {
+        guard dictating else { return sendInput() }
+        Task {
+            await dictation.finish()
+            sendInput()
+        }
+    }
+
+    private func sendInput() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !sending else { return }
         input = ""
