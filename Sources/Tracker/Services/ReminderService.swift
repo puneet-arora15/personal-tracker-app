@@ -2,7 +2,7 @@ import EventKit
 import Foundation
 import TrackerCore
 
-/// Reads the "Tracker" list in Apple Reminders. Never reads another list and never changes anything.
+/// Reads the "To Do" and "Groceries" lists in Apple Reminders. Never reads another list and never changes anything.
 final class ReminderService {
     static let shared = ReminderService()
     private let store = EKEventStore()
@@ -12,16 +12,17 @@ final class ReminderService {
     /// iOS asks once; after a refusal it can only be changed in iOS Settings.
     func requestAccess() async -> Bool { (try? await store.requestFullAccessToReminders()) ?? false }
 
-    /// The list's open reminders, or nil when there is no list with that name.
+    /// The open reminders of both lists, or nil when neither exists.
     func openReminders() async -> [ImportableReminder]? {
-        let lists = store.calendars(for: .reminder).filter { ReminderImport.isTrackerList($0.title) }
+        let lists = store.calendars(for: .reminder).filter { ImportList(title: $0.title) != nil }
         guard !lists.isEmpty else { return nil }   // without a list, the search below would cover all of them
         let search = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: lists)
         return await withCheckedContinuation { done in
             store.fetchReminders(matching: search) { found in
-                done.resume(returning: (found ?? []).map {
-                    ImportableReminder(sharedID: $0.calendarItemExternalIdentifier, localID: $0.calendarItemIdentifier, title: $0.title ?? "",
-                                       notes: $0.notes ?? "", due: $0.dueDateComponents, priority: $0.priority)
+                done.resume(returning: (found ?? []).compactMap { r -> ImportableReminder? in
+                    guard let list = ImportList(title: r.calendar?.title ?? "") else { return nil }
+                    return ImportableReminder(list: list, sharedID: r.calendarItemExternalIdentifier, localID: r.calendarItemIdentifier,
+                                              title: r.title ?? "", notes: r.notes ?? "", due: r.dueDateComponents, priority: r.priority)
                 })
             }
         }

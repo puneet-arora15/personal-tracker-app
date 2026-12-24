@@ -255,7 +255,7 @@ final class AppModel {
             return
         }
         guard let reminders = await ReminderService.shared.openReminders() else {
-            reminderImportProblem = "There is no list called “\(ReminderImport.listName)” in the Reminders app."
+            reminderImportProblem = "There is no list called “\(ImportList.toDo.name)” or “\(ImportList.groceries.name)” in the Reminders app."
             return
         }
         reminderImportProblem = nil

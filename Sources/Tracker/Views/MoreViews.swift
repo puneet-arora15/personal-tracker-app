@@ -168,7 +168,7 @@ struct SettingsView: View {
                     if let problem = model.reminderImportProblem { Text(problem).font(.caption).foregroundStyle(Theme.amber) }
                 } header: { Text("Siri") } footer: {
                     Text(model.supportsReminderImport
-                         ? "Make a list called “Tracker” in the Reminders app, then say “Hey Siri, add buy milk to my Tracker list”. It becomes a to-do here when you next open the app. Other lists are never read, and the reminder stays in Reminders."
+                         ? "Make lists called “To Do” and “Groceries” in the Reminders app, then say “Hey Siri, add call mum to my To Do list” or “add milk to my Groceries list”. They become to-dos here when you next open the app, with groceries in their own section. Other lists are never read, and the reminders stay in Reminders."
                          : "Needs a newer version of the tracker server.")
                 }
 

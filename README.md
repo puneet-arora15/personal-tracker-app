@@ -36,11 +36,13 @@ The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`
 
 ## Adding to-dos with Siri
 
-1. In Apple's Reminders app, make a list called **Tracker**.
+1. In Apple's Reminders app, make a list called **To Do** and, if you like, one called **Groceries**. Other spellings work too, such as "Todo" and "Grocery list".
 2. In this app, turn on **More → Settings → Import from Reminders** and allow access.
-3. Say *"Hey Siri, add buy milk to my Tracker list"*. It becomes a to-do the next time you open the app, with its date, time, notes and priority.
+3. Say *"Hey Siri, add call mum to my To Do list"* or *"add milk to my Groceries list"*. It becomes a to-do the next time you open the app, with its date, time, notes and priority.
 
-Only that list is read, and nothing in Reminders is changed: ticking or editing one does not affect the other. Each reminder is imported once, a repeating one included. If the server can't be reached, the import is tried again the next time the app refreshes.
+Groceries go in a **Groceries** section on the Tasks tab, which the app makes when needed.
+
+Only those two lists are read, and nothing in Reminders is changed: ticking or editing one does not affect the other. Each reminder is imported once, a repeating one included. If the server can't be reached, the import is tried again the next time the app refreshes.
 
 ## Project layout
 
