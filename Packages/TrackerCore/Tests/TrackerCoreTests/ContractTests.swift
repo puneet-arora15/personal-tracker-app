@@ -181,4 +181,34 @@ final class ContractTests: XCTestCase {
             // built, but this server has no ANTHROPIC_API_KEY (the documented answer)
         }
     }
+
+    func testSigningInWithARealServer() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let firebase = env["FIREBASE_URL"], let url = env["TRACKER_URL"] else { throw XCTSkip("set FIREBASE_URL (scripts/contract-test.sh)") }
+        let flow = try SignInFlow(server: url, firebaseBase: firebase)
+        do { _ = try await flow.signIn(email: "me@example.com", password: "wrong", deviceName: "iPhone"); XCTFail("wrong password accepted") }
+        catch { XCTAssertEqual(error as? SignInError, .firebase("Wrong email or password")) }
+
+        let key = try await flow.signIn(email: "me@example.com", password: "correct horse", deviceName: "iPhone")
+        let phone = try XCTUnwrap(TrackerAPI(baseURL: url, apiKey: key))
+        _ = try await phone.todos()
+
+        let siriKey = try await phone.createAutomationKey(name: "Siri")
+        let siri = try XCTUnwrap(TrackerAPI(baseURL: url, apiKey: siriKey))
+        try await siri.addTodo(title: "From Siri", due: nil, priority: "normal")
+        do { _ = try await siri.todos(); XCTFail("an automation key can read") }
+        catch { XCTAssertEqual(error as? APIError, .server("This key can only add to-dos", status: 403)) }
+
+        let devices = try await phone.devices()
+        XCTAssertEqual(devices.first(where: \.isThisPhone)?.name, "iPhone")
+        let siriDevice = try XCTUnwrap(devices.first { !$0.isPhone })
+        XCTAssertEqual(siriDevice.lastUsedDay.count, 10)
+        try await phone.revokeDevice(id: siriDevice.id)
+        do { try await siri.addTodo(title: "x", due: nil, priority: "normal"); XCTFail("a revoked key works") }
+        catch { XCTAssertEqual((error as? APIError)?.isUnauthorized, true) }
+
+        try await phone.signOut()
+        do { _ = try await phone.todos(); XCTFail("a signed-out key works") }
+        catch { XCTAssertEqual((error as? APIError)?.isUnauthorized, true) }
+    }
 }

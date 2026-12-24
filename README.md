@@ -18,7 +18,7 @@ Built with [xtool](https://xtool.sh), so you build, sign and install from Linux.
 2. Edit `bundleID` in `xtool.yml` to something unique to you (free Apple IDs need an id nobody else has used).
 3. Phone: Settings → Privacy & Security → Developer Mode on. Plug it in.
 4. `xtool dev` — builds the app **and** the Live Activity extension, signs them with your free Apple ID, installs.
-5. Open the app → enter your server URL and API key.
+5. Open the app → sign in with your email and password. Sign-in needs the Firebase settings in the server's `.env`; the `personal-tracker` README has the steps. An API key still works: tap **Use an API key instead**.
 
 Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` again to refresh), and the Live Activity extension uses a second App ID (the free account allows 10 new App IDs a week).
 
@@ -51,7 +51,7 @@ docs/                                          BACKEND_AGENT_README.md, schedule
 
 ```
 cd Packages/TrackerCore && swift test       # 97 unit tests (real server responses are fixtures)
-scripts/contract-test.sh                     # + 10 tests against your REAL backend on a temp database
+scripts/contract-test.sh                     # + 11 tests against your REAL backend on a temp database
 ```
 Needs Swift 6.1 (`swift.org`) and, for the contract tests, Node and the backend repo at `../personal-tracker` (or `TRACKER_DIR=…`).
 
@@ -59,4 +59,6 @@ The contract tests drive the real server through the same code the app uses: add
 
 ## Safety
 
-Nothing changes on the server until you tap **Apply** in Plan chat. Manual edits are the same operations. Block deletes can't touch the Sleep blocks. The API key is stored in the Keychain (falling back to local preferences if the Keychain refuses on a sideloaded build).
+Nothing changes on the server until you tap **Apply** in Plan chat. Manual edits are the same operations. Block deletes can't touch the Sleep blocks.
+
+You sign in with Firebase (email and password). The password goes to Firebase only; the server then gives this phone its own key, which is kept in the Keychain, never copied to another phone and never written to local preferences. **More → Devices** lists signed-in phones, revokes them, and makes keys for Siri and Google Home that can only add to-dos. A pasted shared API key is also kept in the Keychain, falling back to local preferences if the Keychain refuses on a sideloaded build.

@@ -10,6 +10,12 @@ public enum APIError: Error, LocalizedError, Equatable {
     case unexpectedResponse
     case notSupported
 
+    /// The server no longer accepts the key.
+    public var isUnauthorized: Bool {
+        if case .server(_, status: 401) = self { return true }
+        return false
+    }
+
     public var errorDescription: String? {
         switch self {
         case .server(let m, _): return m
@@ -61,6 +67,13 @@ public struct TrackerAPI: Sendable {
         self.transport = transport
     }
 
+    /// For the sign-in calls, which come before there is a key.
+    init(signedOut url: URL, transport: Transport) {
+        baseURL = url
+        apiKey = ""
+        self.transport = transport
+    }
+
     // MARK: Plumbing
 
     func raw(_ method: String, _ path: String, query: [String: String] = [:], body: Any? = nil) async throws -> Data {
@@ -68,7 +81,7 @@ public struct TrackerAPI: Sendable {
         if !query.isEmpty { comps.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
         var req = URLRequest(url: comps.url!)
         req.httpMethod = method
-        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        if !apiKey.isEmpty { req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
