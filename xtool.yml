@@ -1,0 +1,8 @@
+version: 1
+# Change this to something unique to you: free Apple IDs need a bundle id nobody else has used.
+bundleID: com.puneet.tracker
+product: Tracker
+infoPath: Support/Tracker-Info.plist
+extensions:
+  - product: TrackerWidget
+    infoPath: Support/TrackerWidget-Info.plist

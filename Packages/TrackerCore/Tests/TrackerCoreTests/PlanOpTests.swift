@@ -1,0 +1,67 @@
+import XCTest
+@testable import TrackerCore
+
+final class PlanOpTests: XCTestCase {
+    /// The exact JSON the backend README promises from POST /api/plan/chat.
+    let chatJSON = #"""
+    {
+      "reply": "I moved the gym to the evening and added a call.",
+      "proposalId": "p_123",
+      "ops": [
+        {"op":"update_block","date":"2026-12-25","blockId":188,"time":"17:00","summary":"Move Gym from 6:50 AM to 5:00 PM"},
+        {"op":"add_block","date":"2026-12-25","time":"15:00","endTime":"15:30","title":"Call plumber","emoji":"📞",
+         "items":[{"id":"","label":"Call plumber","type":"task"}]},
+        {"op":"delete_block","date":"2026-12-25","blockId":190},
+        {"op":"regenerate_day","date":"2026-12-26"},
+        {"op":"add_todo","title":"Renew insurance","due":"2026-12-30","priority":"high"},
+        {"op":"update_todo","todoId":3,"due":""},
+        {"op":"complete_todo","todoId":4},
+        {"op":"delete_todo","todoId":5}
+      ]
+    }
+    """#
+
+    func testDecodesTheDocumentedChatResponse() throws {
+        let r = try decode(PlanChatResponse.self, chatJSON)
+        XCTAssertEqual(r.proposalId, "p_123")
+        XCTAssertEqual(r.ops.map(\.op), [.updateBlock, .addBlock, .deleteBlock, .regenerateDay, .addTodo, .updateTodo, .completeTodo, .deleteTodo])
+        XCTAssertEqual(r.ops[1].items?.first?.label, "Call plumber")
+        XCTAssertEqual(r.ops[5].due, "")
+        XCTAssertEqual(r.ops.filter(\.touchesSchedule).count, 4)
+    }
+
+    func testMissingOpsAndReplyDecodeAsEmpty() throws {
+        let r = try decode(PlanChatResponse.self, "{}")
+        XCTAssertEqual(r.reply, "")
+        XCTAssertTrue(r.ops.isEmpty)
+    }
+
+    func testUnknownOpKindIsRejectedNotIgnored() {
+        XCTAssertThrowsError(try decode(PlanChatResponse.self, #"{"reply":"x","ops":[{"op":"teleport"}]}"#))
+    }
+
+    func testEncodesWithSnakeCaseOpAndNoLocalID() throws {
+        let data = try JSONEncoder().encode(PlanOp(.addBlock, date: "2026-12-25", time: "15:00", title: "x"))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(obj["op"] as? String, "add_block")
+        XCTAssertNil(obj["id"])
+        XCTAssertNil(obj["blockId"])
+    }
+
+    func testApplyResponseFailures() throws {
+        let r = try decode(PlanApplyResponse.self, #"{"results":[{"index":0,"ok":true},{"index":1,"ok":false,"error":"Lunch already starts at that time"}],"undo":[{"op":"delete_block","date":"2026-12-25","blockId":9}]}"#)
+        XCTAssertEqual(r.failures.map(\.index), [1])
+        XCTAssertEqual(r.undo?.count, 1)
+    }
+
+    func testDescribeUsesTheServerSummaryOrBuildsOne() throws {
+        let blocks = try fixtureBlocks(), gym = blocks.first { $0.isGym }!
+        XCTAssertEqual(PlanOp(.deleteBlock, summary: "Drop lunch").describe(), "Drop lunch")
+        XCTAssertEqual(PlanOp(.addBlock, date: "d", time: "15:00", endTime: "15:30", title: "Call").describe(), "Add Call 3:00 PM–3:30 PM")
+        XCTAssertEqual(PlanOp(.addBlock, date: "d", time: "15:00", title: "Walk").describe(), "Add Walk at 3:00 PM")
+        XCTAssertEqual(PlanOp(.updateBlock, date: "d", blockId: gym.serverID, time: "17:00").describe(blocks: blocks), "Change \(gym.title): start 5:00 PM")
+        XCTAssertEqual(PlanOp(.deleteBlock, date: "d", blockId: gym.serverID).describe(blocks: blocks), "Remove \(gym.title)")
+        let todos = [Todo(id: 3, title: "Call plumber")]
+        XCTAssertEqual(PlanOp(.completeTodo, todoId: 3).describe(todos: todos), "Complete “Call plumber”")
+    }
+}

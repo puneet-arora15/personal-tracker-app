@@ -1,51 +1,62 @@
-# Tracker
+# Tracker — native iOS app
 
-Native Flutter app for the [personal tracker](https://tracker.puneet.org.uk/): your day's schedule, gym logging, stats, activity log, a to-do list, and a chat that turns messages into to-dos.
+SwiftUI app for the [personal tracker](https://tracker.puneet.org.uk): your day's schedule, gym logging, tasks, insights — with a **Dynamic Island / Lock Screen Live Activity**, **notifications through the day**, and a **Plan chat** that rewrites the schedule when you ask.
 
-| Tab | What it does |
+Built with [xtool](https://xtool.sh), so you build, sign and install from Linux. No Xcode, no macOS runner.
+
+| Tab | |
 |---|---|
-| **Today** | Week strip, the day's timeline with ticks, water, supplements, gym sets (reps ≤ 99, weight ≤ 99.99, rest timer, PR flags), cardio, notes, daily weigh-in |
-| **Stats** | Workouts, streak, PRs, volume, consistency, hydration, weight trend (7d–all) |
-| **Chat** | "Call plumber Friday, renew insurance" → to-dos (needs `ANTHROPIC_API_KEY` on the server) |
-| **To-do** | Due dates, priority, edit, done view, overdue highlight |
-| **More** | Activity log (with *copy all* for the weekly Claude review) and Settings |
+| **Today** | Week strip · a **Now** card with a live countdown · progress ring, water, weigh-in · tasks planned for the day · the timeline. Tap a block to tick items or log the workout; edit, add or delete blocks; reset a day to the template |
+| **Plan** | Chat with Claude about the day: *"move the gym to 6pm tomorrow"*, *"free up 2–4"*, *"make today lighter"*. It proposes a list of changes; you tap **Apply** |
+| **Tasks** | Overdue / today / upcoming / someday, due dates, priority |
+| **Insights** | Workouts, streak, PRs, volume, consistency, hydration, weight |
+| **More** | Activity log (copy for the weekly review) and Settings |
 
-It talks to the tracker server's `/api` with a bearer key. The server is the `personal-tracker` repo; nothing is stored in the app except the URL and key.
+## Install on your iPhone (from Linux)
 
-## Backend setup
-In the tracker's `.env` on the Pi, then `tracker-update`:
+1. Install xtool and its iOS SDK once: <https://xtool.sh/documentation/xtooldocs/installation-linux> (`xtool setup` — this step needs an `Xcode.xip` download from Apple).
+2. Edit `bundleID` in `xtool.yml` to something unique to you (free Apple IDs need an id nobody else has used).
+3. Phone: Settings → Privacy & Security → Developer Mode on. Plug it in.
+4. `xtool dev` — builds the app **and** the Live Activity extension, signs them with your free Apple ID, installs.
+5. Open the app → enter your server URL and API key.
 
-```
-TODO_API_KEY=<openssl rand -hex 24>
-ANTHROPIC_API_KEY=<optional, enables Chat>
-```
+Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` again to refresh), and the Live Activity extension uses a second App ID (the free account allows 10 new App IDs a week).
 
-Open the app → **More → Settings**, enter the URL and that key.
+> **First build — read this.** This code was written on Linux without Xcode or the iOS SDK. The logic layer (`TrackerCore`, 107 tests) is compiled and tested, and `AppModel` + the services were type-checked against stand-ins for Apple's frameworks, but the **SwiftUI views and the widget have only been syntax-checked**. Expect a few compile errors on the first `xtool dev`. They will be small (a modifier or label); paste them to Claude and they get fixed quickly.
 
-## Testing (all free, on Linux)
-```
-scripts/check.sh        # analyze, 80+ unit/widget tests, web build
-scripts/check.sh e2e    # + browser test: real backend on a temp DB, Chromium, screenshots in e2e/out/
-```
-The browser test needs Chromium (`npx playwright-core install chromium`) and the backend repo at `../personal-tracker` (or `TRACKER_DIR=…`). iOS-only problems (Xcode, CocoaPods, signing) can't be caught here.
+## Server setup
 
-## Install on iPhone from Linux (free Apple ID)
-1. Push, then GitHub → Actions → **ios-ipa** → Run workflow (manual only; macOS minutes are billed).
-2. Download the `PersonalTracker-ipa` artifact and unzip it.
-3. `xtool install PersonalTracker.ipa` — free Apple ID apps expire after 7 days; re-run to refresh.
+The app talks to your tracker server's `/api` with the same `TODO_API_KEY` bearer key as before. Out of the box it supports everything except **Plan chat's schedule changes** — until the backend work in [`docs/BACKEND_AGENT_README.md`](docs/BACKEND_AGENT_README.md) is done, Plan chat turns your message into tasks and schedule edits you make by hand (Today → block → pencil) still work, through the existing endpoints. Settings → Server shows which features your server has.
 
-`codemagic.yaml` is an alternative with the same build on Codemagic's free tier.
+## Dynamic Island and notifications — what to expect
 
-## Siri / Google Home
-Both just call the API:
+- **Notifications** are scheduled on the phone from your schedule: a heads-up before each block (lead time is configurable) listing what's left to tick, plus an evening check-in. They need no push server. Buttons: **Mark done** (ticks what's still open) and **Snooze 10 min**. They re-plan whenever you open the app or tick something.
+- **Live Activity** shows what's on now with a live countdown, what's next, tasks done and water. The gym **rest timer** also appears in the Island.
+- iOS only lets an app *start* a Live Activity while it is in the foreground, and only update it while the app is running. So the app starts it when you open it and refreshes it whenever it runs (opening, ticking, confirming a set, a notification button). If you don't touch the phone between two blocks the activity goes stale at the block's end and says "Open Tracker to refresh". **Fully automatic updates need push (APNs), which needs the paid $99 Apple account** — the backend README describes it (§8); the app is ready for it once you want it.
+
+## Project layout
 
 ```
-POST https://tracker.puneet.org.uk/api/todos
-Authorization: Bearer <TODO_API_KEY>
-Content-Type: application/json
-
-{"title": "<spoken text>", "source": "siri"}
+Package.swift, xtool.yml, Support/*.plist     app + widget extension (xtool)
+Packages/TrackerCore/                          all the logic — pure Swift, tests run on Linux
+  Models, DayPlan, ScheduleEditor, PlanOp      the schedule rules and chat operations
+  APIClient, PlanApplier                       server client; applies ops via existing endpoints
+  NotificationPlanner, LiveActivityState       what to notify / show, as plain testable data
+Sources/Tracker/                               SwiftUI app (AppModel, Services, Views)
+Sources/TrackerWidget/                         Live Activity / Dynamic Island UI
+docs/                                          BACKEND_AGENT_README.md, schedule-editor-vectors.json
 ```
 
-- **Siri:** a Shortcut with "Dictate Text" → "Get Contents of URL" (POST, JSON body, the header above). Name it "Add to my list".
-- **Google Home:** an Assistant routine / IFTTT webhook sending the same request with `"source": "google"`.
+## Tests (all on Linux)
+
+```
+cd Packages/TrackerCore && swift test       # 97 unit tests (real server responses are fixtures)
+scripts/contract-test.sh                     # + 10 tests against your REAL backend on a temp database
+```
+Needs Swift 6.1 (`swift.org`) and, for the contract tests, Node and the backend repo at `../personal-tracker` (or `TRACKER_DIR=…`).
+
+The contract tests drive the real server through the same code the app uses: add/split/move/delete blocks, ticks, gym validation, to-dos, weight, stats, wrong key, and "plan endpoints not built yet".
+
+## Safety
+
+Nothing changes on the server until you tap **Apply** in Plan chat. Manual edits are the same operations. Block deletes can't touch the Sleep blocks. The API key is stored in the Keychain (falling back to local preferences if the Keychain refuses on a sideloaded build).

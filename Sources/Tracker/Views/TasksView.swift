@@ -1,0 +1,135 @@
+import SwiftUI
+import TrackerCore
+
+struct TasksView: View {
+    @Environment(AppModel.self) private var model
+    @State private var editing: TodoTarget?
+    @State private var showDone = false
+
+    enum TodoTarget: Identifiable {
+        case new
+        case edit(Todo)
+        var id: String { switch self { case .new: return "new"; case .edit(let t): return "edit-\(t.id)" } }
+    }
+
+    var body: some View {
+        let open = model.todos.filter { !$0.done }
+        let today = model.today
+        let overdue = open.filter { $0.isOverdue(today: today) }
+        let dueToday = open.filter { $0.due == today }
+        let upcoming = open.filter { ($0.due ?? "") > today }.sorted { ($0.due ?? "") < ($1.due ?? "") }
+        let someday = open.filter { $0.due == nil }
+        let done = model.todos.filter(\.done)
+
+        NavigationStack {
+            List {
+                section("Overdue", overdue, tint: Theme.red)
+                section("Today", dueToday)
+                section("Upcoming", upcoming)
+                section("Someday", someday)
+                if !done.isEmpty {
+                    Section {
+                        DisclosureGroup("Done (\(done.count))", isExpanded: $showDone) {
+                            ForEach(done) { row($0) }
+                        }
+                    }
+                    .listRowBackground(Theme.card)
+                }
+                if open.isEmpty && done.isEmpty {
+                    ContentUnavailableView("Nothing to do", systemImage: "checkmark.circle", description: Text("Add a task, or ask the Plan tab."))
+                        .listRowBackground(Color.clear)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .screenBackground()
+            .navigationTitle("Tasks")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { editing = .new } label: { Image(systemName: "plus") }.accessibilityLabel("Add task") } }
+            .refreshable { await model.loadTodos() }
+            .sheet(item: $editing) { target in
+                switch target {
+                case .new: TodoEditor(todo: nil)
+                case .edit(let t): TodoEditor(todo: t)
+                }
+            }
+            .errorBanner()
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ todos: [Todo], tint: Color = Theme.dim) -> some View {
+        if !todos.isEmpty {
+            Section {
+                ForEach(todos) { row($0) }
+            } header: {
+                Text(title.uppercased()).font(.system(size: 11, weight: .semibold, design: .rounded)).tracking(1.4).foregroundStyle(tint)
+            }
+            .listRowBackground(Theme.card)
+        }
+    }
+
+    private func row(_ t: Todo) -> some View {
+        HStack(spacing: 12) {
+            Button { Task { await model.updateTodo(t, done: !t.done) } } label: { TickBox(done: t.done, color: Theme.accent) }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.title).strikethrough(t.done).foregroundStyle(t.done ? Theme.dim : Color.primary)
+                if let due = t.due { Text(dueText(due, overdue: t.isOverdue(today: model.today))).font(.caption).foregroundStyle(t.isOverdue(today: model.today) ? Theme.red : Theme.dim) }
+            }
+            Spacer()
+            if t.priority == "high" { Image(systemName: "exclamationmark").foregroundStyle(Theme.red) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { editing = .edit(t) }
+        .swipeActions { Button(role: .destructive) { Task { await model.deleteTodo(t) } } label: { Label("Delete", systemImage: "trash") } }
+        .accessibilityLabel(t.title)
+    }
+
+    private func dueText(_ key: String, overdue: Bool) -> String {
+        guard let d = DateKey.date(from: key) else { return key }
+        let s = d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return overdue ? "Overdue · \(s)" : "Due \(s)"
+    }
+}
+
+struct TodoEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let todo: Todo?
+    @State private var title = ""
+    @State private var hasDue = false
+    @State private var due = Date()
+    @State private var priority = "normal"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("What needs doing?", text: $title)
+                Toggle("Due date", isOn: $hasDue.animation())
+                if hasDue { DatePicker("Due", selection: $due, displayedComponents: .date) }
+                Picker("Priority", selection: $priority) {
+                    Text("Low").tag("low"); Text("Normal").tag("normal"); Text("High").tag("high")
+                }.pickerStyle(.segmented)
+            }
+            .scrollContentBackground(.hidden)
+            .screenBackground()
+            .navigationTitle(todo == nil ? "New task" : "Edit task")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Save") { Task { await save(); dismiss() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty) }
+            }
+            .onAppear {
+                guard let t = todo else { return }
+                title = t.title; priority = t.priority
+                if let d = t.due, let date = DateKey.date(from: d) { hasDue = true; due = date }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationBackground(Theme.bg)
+    }
+
+    private func save() async {
+        let text = title.trimmingCharacters(in: .whitespaces)
+        let dueKey = hasDue ? DateKey.string(from: due) : nil
+        if let t = todo { await model.updateTodo(t, title: text, due: dueKey ?? "", priority: priority) }
+        else { await model.addTodo(title: text, due: dueKey, priority: priority) }
+    }
+}

@@ -1,0 +1,265 @@
+import SwiftUI
+import TrackerCore
+
+struct ChatMessage: Identifiable, Equatable {
+    enum Role { case user, assistant, notice }
+    enum Outcome: Equatable { case pending, applied([OpResult]), dismissed }
+    let id = UUID()
+    var role: Role
+    var text: String
+    var ops: [PlanOp] = []
+    var proposalId: String?
+    var outcome: Outcome = .pending
+}
+
+/// Talk to Claude about the plan: "move the gym to 6pm tomorrow", "free up the afternoon".
+/// Claude replies with a list of changes; nothing happens until you tap Apply.
+struct PlanChatView: View {
+    @Environment(AppModel.self) private var model
+    @State private var messages: [ChatMessage] = []
+    @State private var input = ""
+    @State private var sending = false
+    @State private var planDate = ""
+    @FocusState private var focused: Bool
+
+    private let suggestions = [
+        "Move the gym to 6pm tomorrow",
+        "Free up 2–4pm this afternoon",
+        "Add a 30 min walk after lunch",
+        "Make today lighter — I'm tired",
+        "Add 'call plumber' to my tasks for Friday",
+    ]
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                contextBar
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 12) {
+                            if messages.isEmpty { emptyState }
+                            ForEach(messages) { m in MessageView(message: m, apply: { Task { await applyOps(m) } }, dismiss: { dismiss(m) }).id(m.id) }
+                            if sending { HStack { ProgressView(); Text("Thinking…").font(.subheadline).foregroundStyle(Theme.dim); Spacer() }.padding(.horizontal) }
+                        }
+                        .padding(16)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: messages.count) { _, _ in
+                        if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                    }
+                }
+                composer
+            }
+            .screenBackground()
+            .navigationTitle("Plan")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !messages.isEmpty { Button { messages = [] } label: { Image(systemName: "trash") } }
+                }
+            }
+            .errorBanner()
+            .onAppear { if planDate.isEmpty { planDate = defaultDate } }
+        }
+    }
+
+    // MARK: pieces
+
+    private var defaultDate: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        return hour >= 18 ? DateKey.adding(days: 1, to: model.today) : model.today
+    }
+
+    private var contextBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "calendar").foregroundStyle(Theme.accent)
+            Text("Planning").font(.caption.weight(.semibold)).foregroundStyle(Theme.dim)
+            ForEach([model.today, DateKey.adding(days: 1, to: model.today)], id: \.self) { key in
+                Button { planDate = key } label: {
+                    Text(key == model.today ? "Today" : "Tomorrow").font(.caption.weight(.bold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(planDate == key ? Theme.accent : Theme.card, in: Capsule())
+                        .foregroundStyle(planDate == key ? Color.black : Color.primary)
+                }.buttonStyle(.plain)
+            }
+            DatePicker("", selection: dateBinding, displayedComponents: .date).labelsHidden().scaleEffect(0.9)
+            Spacer()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Theme.bg)
+    }
+
+    private var dateBinding: Binding<Date> {
+        Binding(get: { DateKey.date(from: planDate.isEmpty ? model.today : planDate) ?? Date() },
+                set: { planDate = DateKey.string(from: $0) })
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("✨").font(.system(size: 40))
+            Text("Tell me how you want the day to change").font(.system(.title3, design: .rounded, weight: .bold))
+            Text("I'll propose edits to your schedule and tasks. Nothing changes until you tap Apply.")
+                .font(.subheadline).foregroundStyle(Theme.dim)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(suggestions, id: \.self) { s in
+                    Button { Task { await send(s) } } label: {
+                        Text(s).font(.subheadline).multilineTextAlignment(.leading).padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+                    }.buttonStyle(.plain)
+                }
+            }
+            if !model.supportsPlanChat {
+                Label("Your server doesn't have planning chat yet — messages become tasks for now. See docs/BACKEND_AGENT_README.md.", systemImage: "info.circle")
+                    .font(.footnote).foregroundStyle(Theme.amber)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 20)
+    }
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            TextField("Ask for a change…", text: $input, axis: .vertical)
+                .lineLimit(1...5).focused($focused)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .onSubmit { submit() }
+            Button { submit() } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 34))
+                    .foregroundStyle(input.trimmingCharacters(in: .whitespaces).isEmpty || sending ? Theme.dim : Theme.accent)
+            }
+            .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || sending)
+            .accessibilityLabel("Send")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Theme.bg)
+    }
+
+    // MARK: actions
+
+    private func submit() {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending else { return }
+        input = ""
+        Task { await send(text) }
+    }
+
+    private func send(_ text: String) async {
+        let history = messages.filter { $0.role != .notice }.suffix(8).map { PlanChatTurn(role: $0.role == .user ? "user" : "assistant", text: $0.text) }
+        messages.append(ChatMessage(role: .user, text: text))
+        sending = true
+        defer { sending = false }
+        do {
+            let r = try await model.askPlanner(text, date: planDate.isEmpty ? model.today : planDate, history: history)
+            messages.append(ChatMessage(role: .assistant, text: r.reply, ops: r.ops, proposalId: r.proposalId))
+        } catch APIError.notSupported {
+            await fallbackToTasks(text)
+        } catch {
+            messages.append(ChatMessage(role: .notice, text: error.localizedDescription))
+        }
+    }
+
+    /// The server has no planning endpoint yet: keep the old behaviour and turn the message into to-dos.
+    private func fallbackToTasks(_ text: String) async {
+        do {
+            let titles = try await model.api?.chatToTodos(text) ?? []
+            await model.loadTodos()
+            let list = titles.isEmpty ? "I couldn't find a task in that." : "Added to your tasks:\n" + titles.map { "• \($0)" }.joined(separator: "\n")
+            messages.append(ChatMessage(role: .assistant, text: list + "\n\n(Schedule changes need the planning endpoint — see docs/BACKEND_AGENT_README.md.)"))
+        } catch {
+            messages.append(ChatMessage(role: .notice, text: error.localizedDescription))
+        }
+    }
+
+    private func applyOps(_ m: ChatMessage) async {
+        guard let i = messages.firstIndex(where: { $0.id == m.id }) else { return }
+        let results = await model.apply(m.ops, proposalId: m.proposalId)
+        messages[i].outcome = .applied(results)
+    }
+
+    private func dismiss(_ m: ChatMessage) {
+        if let i = messages.firstIndex(where: { $0.id == m.id }) { messages[i].outcome = .dismissed }
+    }
+}
+
+struct MessageView: View {
+    @Environment(AppModel.self) private var model
+    let message: ChatMessage
+    let apply: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        switch message.role {
+        case .user:
+            HStack { Spacer(minLength: 40)
+                Text(message.text).padding(.horizontal, 14).padding(.vertical, 10)
+                    .foregroundStyle(.black).background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        case .notice:
+            Label(message.text, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Theme.amber)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case .assistant:
+            HStack { assistantCard; Spacer(minLength: 24) }
+        }
+    }
+
+    private var assistantCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !message.text.isEmpty { Text(message.text).font(.subheadline) }
+            if !message.ops.isEmpty { proposal }
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
+    }
+
+    private var proposal: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider().overlay(Theme.line)
+            SectionLabel(text: "Proposed changes")
+            ForEach(Array(message.ops.enumerated()), id: \.element.id) { index, op in
+                HStack(alignment: .top, spacing: 8) {
+                    resultIcon(index).frame(width: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(op.describe(blocks: model.days[op.date ?? ""]?.blocks ?? [], todos: model.todos)).font(.subheadline)
+                        if let d = op.date, d != model.today { Text(dayText(d)).font(.caption).foregroundStyle(Theme.dim) }
+                        if let err = errorText(index) { Text(err).font(.caption).foregroundStyle(Theme.red) }
+                    }
+                }
+            }
+            switch message.outcome {
+            case .pending:
+                HStack {
+                    Button { apply() } label: { Text("Apply \(message.ops.count) change\(message.ops.count == 1 ? "" : "s")").font(.subheadline.weight(.bold)).frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent).foregroundStyle(.black)
+                    Button("Dismiss", action: dismiss).buttonStyle(.bordered)
+                }
+            case .applied(let results):
+                let failed = results.filter { !$0.ok }.count
+                Label(failed == 0 ? "Applied" : "\(results.count - failed) applied, \(failed) failed", systemImage: failed == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(failed == 0 ? Theme.green : Theme.amber)
+            case .dismissed:
+                Label("Dismissed", systemImage: "xmark.circle").font(.subheadline).foregroundStyle(Theme.dim)
+            }
+        }
+    }
+
+    @ViewBuilder private func resultIcon(_ index: Int) -> some View {
+        if case .applied(let results) = message.outcome, let r = results.first(where: { $0.index == index }) {
+            Image(systemName: r.ok ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(r.ok ? Theme.green : Theme.red)
+        } else {
+            Image(systemName: "circle.dashed").foregroundStyle(Theme.dim)
+        }
+    }
+
+    private func errorText(_ index: Int) -> String? {
+        if case .applied(let results) = message.outcome { return results.first { $0.index == index && !$0.ok }?.error }
+        return nil
+    }
+
+    private func dayText(_ key: String) -> String {
+        guard let d = DateKey.date(from: key) else { return key }
+        return d.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+    }
+}

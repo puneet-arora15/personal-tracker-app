@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs the Swift client's tests against the REAL tracker backend on a throwaway database.
+# Needs: swift 6, node 20+, and the backend repo at ../personal-tracker (or TRACKER_DIR=…).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+TRACKER_DIR=$(cd "${TRACKER_DIR:-../personal-tracker}" && pwd)
+PORT=${PORT:-3790}; KEY=contract-key
+WORK=$(mktemp -d)
+cleanup() { kill "$(cat "$WORK/pid" 2>/dev/null)" 2>/dev/null || true; rm -rf "$WORK"; }
+trap cleanup EXIT
+
+# schema.prisma pins the DB path, so push a copy that points at the temp file
+sed "s#file:./dev.db#file:$WORK/test.db#" "$TRACKER_DIR/prisma/schema.prisma" > "$WORK/schema.prisma"
+(cd "$TRACKER_DIR" && npx prisma db push --skip-generate --schema "$WORK/schema.prisma" >/dev/null)
+
+cd "$TRACKER_DIR"
+PORT=$PORT JWT_SECRET=s APP_PASSWORD=p TODO_API_KEY=$KEY NODE_ENV=test TEST_DATABASE_URL="file:$WORK/test.db" \
+  node server/index.js >"$WORK/server.log" 2>&1 &
+echo $! > "$WORK/pid"
+cd - >/dev/null
+ready=""
+for _ in $(seq 75); do
+  if curl -s "localhost:$PORT/api/auth/check" >/dev/null; then ready=1; break; fi
+  sleep 0.2
+done
+[ -n "$ready" ] || { echo "backend did not start:"; cat "$WORK/server.log"; exit 1; }
+
+cd Packages/TrackerCore
+TRACKER_URL="http://localhost:$PORT" TRACKER_KEY=$KEY swift test "$@"

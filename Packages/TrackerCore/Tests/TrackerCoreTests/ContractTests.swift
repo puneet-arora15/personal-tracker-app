@@ -1,0 +1,156 @@
+import XCTest
+@testable import TrackerCore
+
+/// Runs the real client against a real tracker server. Skipped unless TRACKER_URL and TRACKER_KEY are set:
+///     scripts/contract-test.sh        (boots the backend on a temporary database for you)
+final class ContractTests: XCTestCase {
+    var api: TrackerAPI!
+    let day = "2027-06-15"     // a Tuesday, far from any real data
+
+    override func setUpWithError() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["TRACKER_URL"], let key = env["TRACKER_KEY"] else { throw XCTSkip("set TRACKER_URL and TRACKER_KEY (scripts/contract-test.sh)") }
+        api = try XCTUnwrap(TrackerAPI(baseURL: url, apiKey: key))
+    }
+
+    func serverDay() async throws -> [Block] { try await api.schedule(date: day) }
+
+    func assertConsistent(_ blocks: [Block], file: StaticString = #filePath, line: UInt = #line) {
+        let times = blocks.map { $0.start.minutes }
+        XCTAssertEqual(times, times.sorted(), "server order must match time order", file: file, line: line)
+        for b in blocks where b.isScheduled {
+            let parsed = TimeOfDay.parseLabel(b.label)
+            XCTAssertNotNil(parsed, "unparseable label for \(b.title): \(b.label)", file: file, line: line)
+            XCTAssertEqual(parsed?.start, b.start, b.title, file: file, line: line)
+        }
+    }
+
+    func testRealScheduleDecodesAndEveryLabelParses() async throws {
+        let blocks = try await serverDay()
+        XCTAssertGreaterThan(blocks.count, 8)
+        assertConsistent(blocks)
+        // Our end-of-block rule gives exactly the end the server printed in each label.
+        let sorted = ScheduleMath.sorted(blocks)
+        for (b, end) in zip(sorted, ScheduleMath.endMinutes(sorted)) where b.isScheduled {
+            XCTAssertEqual(TimeOfDay.parseLabel(b.label)?.end.minutes, end, b.title)
+        }
+    }
+
+    func testGymPlansAndNeverCrashOnCapabilities() async throws {
+        let plans = try await api.gymPlans()
+        XCTAssertFalse(plans.isEmpty)
+        _ = try await api.capabilities()   // nil on today's server, a list once the backend README is done
+    }
+
+    func testEditingADayThroughTheRealServer() async throws {
+        let applier = PlanApplier(api: api)
+        _ = try await api.regenerate(date: day)
+
+        // 1. a call inside the afternoon work block
+        var r = await applier.apply([PlanOp(.addBlock, date: day, time: "15:00", endTime: "15:30", title: "Call plumber", emoji: "📞")])
+        XCTAssertTrue(r[0].ok, r[0].error ?? "")
+        var blocks = try await serverDay()
+        assertConsistent(blocks)
+        XCTAssertEqual(blocks.first { $0.title == "Call plumber" }?.label, "3:00–3:30 PM")
+        XCTAssertEqual(blocks.first { $0.title == "Work (cont.)" }?.label, "3:30–6:00 PM")
+
+        // 2. move the gym to the evening
+        let gym = try XCTUnwrap(blocks.first { $0.isGym })
+        r = await applier.apply([PlanOp(.updateBlock, date: day, blockId: gym.serverID, time: "17:00")])
+        XCTAssertTrue(r[0].ok, r[0].error ?? "")
+        blocks = try await serverDay()
+        assertConsistent(blocks)
+        XCTAssertEqual(blocks.first { $0.isGym }?.time, "17:00")
+
+        // 3. drop lunch, then reading the day back gives a plan the app can run
+        let lunch = try XCTUnwrap(blocks.first { $0.title == "Lunch" })
+        r = await applier.apply([PlanOp(.deleteBlock, date: day, blockId: lunch.serverID)])
+        XCTAssertTrue(r[0].ok, r[0].error ?? "")
+        blocks = try await serverDay()
+        assertConsistent(blocks)
+        XCTAssertFalse(blocks.contains { $0.title == "Lunch" })
+        let plan = DayPlan(date: day, blocks: blocks, calendar: london)
+        XCTAssertEqual(plan.current(at: at(day, "15:10"))?.block.title, "Call plumber")
+
+        // 4. conflicts are reported, and the day is unchanged
+        let before = blocks.map(\.title)
+        r = await applier.apply([PlanOp(.addBlock, date: day, time: "17:00", title: "Clash")])
+        XCTAssertFalse(r[0].ok)
+        let unchanged = try await serverDay().map(\.title)
+        XCTAssertEqual(unchanged, before)
+
+        // 5. regenerate puts the template back
+        r = await applier.apply([PlanOp(.regenerateDay, date: day)])
+        XCTAssertTrue(r[0].ok, r[0].error ?? "")
+        blocks = try await serverDay()
+        XCTAssertFalse(blocks.contains { $0.title == "Call plumber" })
+        assertConsistent(blocks)
+    }
+
+    func testTicksAndTheLog() async throws {
+        let blocks = try await serverDay()
+        let item = try XCTUnwrap(blocks.flatMap(\.items).first { !$0.isReadonly && !$0.isWater })
+        let on = try await api.toggleCheck(date: day, dow: DateKey.dow(day), item: item)
+        XCTAssertTrue(on.done)
+        let checks = try await api.checks(date: day)
+        XCTAssertEqual(checks[item.id]?.done, true)
+        let off = try await api.toggleCheck(date: day, dow: DateKey.dow(day), item: item)
+        XCTAssertFalse(off.done)
+        let log = try await api.log(weekStart: DateKey.weekStart(of: day))
+        XCTAssertTrue(log.contains { $0.label == item.label })
+    }
+
+    func testGymSetValidationMessageSurvivesTheRoundTrip() async throws {
+        let ex = Exercise(id: "cp", name: "Chest", sets: 4, reps: 10, weight: 32, unit: "kg")
+        do { _ = try await api.saveSet(date: day, dow: 1, ex: ex, setIndex: 0, reps: 1234, weight: 30); XCTFail("should be rejected") }
+        catch { XCTAssertEqual(error.localizedDescription, "reps must be a whole number 0–99") }
+        let pr = try await api.saveSet(date: day, dow: 1, ex: ex, setIndex: 0, reps: 12, weight: 38.75)
+        XCTAssertTrue(pr)
+        let (done, _) = try await api.toggleSetDone(date: day, dow: 1, ex: ex, setIndex: 0, reps: 12, weight: 38.75)
+        XCTAssertTrue(done)
+        let gymDay = try await api.gym(date: day)
+        XCTAssertEqual(gymDay.sets["cp_0"]?.weight, 38.75)
+    }
+
+    func testTodosRoundTrip() async throws {
+        let t = try await api.addTodo(title: "Contract test", due: day, priority: "high", source: "siri")
+        XCTAssertEqual(t.priority, "high")
+        try await api.updateTodo(id: t.id, due: "")
+        try await api.updateTodo(id: t.id, done: true)
+        let all = try await api.todos()
+        XCTAssertEqual(all.first { $0.id == t.id }?.done, true)
+        XCTAssertNil(all.first { $0.id == t.id }?.due)
+        try await api.deleteTodo(id: t.id)
+        let remaining = try await api.todos()
+        XCTAssertFalse(remaining.contains { $0.id == t.id })
+    }
+
+    func testWeightRoundTrip() async throws {
+        try await api.saveWeight(date: day, kg: 80.4)
+        let saved = try await api.weight(date: day)
+        XCTAssertEqual(saved, 80.4)
+        try await api.saveWeight(date: day, kg: nil)
+        let cleared = try await api.weight(date: day)
+        XCTAssertNil(cleared)
+    }
+
+    func testStatsAndWeekConfigDecode() async throws {
+        let s = try await api.stats(days: 14)
+        XCTAssertEqual(s.workouts.byWeek.count, 8)
+        _ = try await api.badmintonDays(weekStart: DateKey.weekStart(of: day))
+    }
+
+    func testWrongKeyIsRejectedWithTheServersMessage() async throws {
+        let bad = try XCTUnwrap(TrackerAPI(baseURL: api.baseURL.absoluteString, apiKey: "wrong"))
+        do { _ = try await bad.todos(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .server("Unauthorized", status: 401)) }
+    }
+
+    func testPlanEndpointsAreEitherBuiltOrReportedAsNotSupported() async throws {
+        do {
+            let r = try await api.planChat(PlanChatRequest(message: "hello", date: day, today: day, timezone: "UTC"))
+            XCTAssertNotNil(r.reply)   // the backend README has been actioned
+        } catch APIError.notSupported {
+            // today's server
+        }
+    }
+}

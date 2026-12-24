@@ -1,0 +1,125 @@
+import Foundation
+
+/// One change to the plan. Chat proposes a list of these; applying them edits the schedule and to-dos.
+/// The same shape is used on the wire (`/api/plan/chat` returns them, `/api/plan/apply` accepts them).
+public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case addBlock = "add_block", updateBlock = "update_block", deleteBlock = "delete_block", regenerateDay = "regenerate_day"
+        case addTodo = "add_todo", updateTodo = "update_todo", completeTodo = "complete_todo", deleteTodo = "delete_todo"
+    }
+
+    public var id = UUID()
+    public var op: Kind
+    public var summary: String?            // human sentence, written by the server
+    public var date: String?               // every block op (and regenerate_day) names its day
+    public var blockId: Int?
+    public var todoId: Int?
+    public var time: String?               // "HH:MM" start
+    public var endTime: String?
+    public var title: String?
+    public var emoji: String?
+    public var note: String?
+    public var items: [Item]?
+    public var due: String?                // "" clears the date on update_todo
+    public var dueTime: String?
+    public var priority: String?
+    public var done: Bool?
+    /// add_block inside another block: also create a "<title> (cont.)" block that resumes afterwards. Default true.
+    public var resume: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case op, summary, date, blockId, todoId, time, endTime, title, emoji, note, items, due, dueTime, priority, done, resume
+    }
+
+    public init(_ op: Kind, summary: String? = nil, date: String? = nil, blockId: Int? = nil, todoId: Int? = nil,
+                time: String? = nil, endTime: String? = nil, title: String? = nil, emoji: String? = nil, note: String? = nil,
+                items: [Item]? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, resume: Bool? = nil) {
+        self.op = op; self.summary = summary; self.date = date; self.blockId = blockId; self.todoId = todoId
+        self.time = time; self.endTime = endTime; self.title = title; self.emoji = emoji; self.note = note
+        self.items = items; self.due = due; self.dueTime = dueTime; self.priority = priority; self.done = done; self.resume = resume
+    }
+
+    public var touchesSchedule: Bool {
+        switch op { case .addBlock, .updateBlock, .deleteBlock, .regenerateDay: return true; default: return false }
+    }
+
+    /// The server's summary if it sent one, otherwise a sentence built from the fields.
+    public func describe(blocks: [Block] = [], todos: [Todo] = []) -> String {
+        if let s = summary, !s.isEmpty { return s }
+        func t(_ s: String?) -> String { s.flatMap(TimeOfDay.init)?.display ?? (s ?? "?") }
+        let block = blockId.flatMap { id in blocks.first { $0.serverID == id } }
+        let todo = todoId.flatMap { id in todos.first { $0.id == id } }
+        switch op {
+        case .addBlock:
+            let span = endTime.map { "\(t(time))–\(t($0))" } ?? "at \(t(time))"
+            return "Add \(title ?? "block") \(span)"
+        case .updateBlock:
+            var parts: [String] = []
+            if let time { parts.append("start \(t(time))") }
+            if let endTime { parts.append("end \(t(endTime))") }
+            if let title { parts.append("rename to \(title)") }
+            if note != nil { parts.append("update note") }
+            if items != nil { parts.append("change items") }
+            return "Change \(block?.title ?? "block"): " + (parts.isEmpty ? "edit" : parts.joined(separator: ", "))
+        case .deleteBlock: return "Remove \(block?.title ?? "block")"
+        case .regenerateDay: return "Reset \(date ?? "the day") to the template"
+        case .addTodo: return "Add to-do “\(title ?? "")”" + (due.map { " (due \($0))" } ?? "")
+        case .updateTodo: return "Update to-do “\(todo?.title ?? title ?? "")”"
+        case .completeTodo: return "Complete “\(todo?.title ?? "to-do")”"
+        case .deleteTodo: return "Delete “\(todo?.title ?? "to-do")”"
+        }
+    }
+}
+
+// MARK: - Chat wire types
+
+public struct PlanChatTurn: Codable, Hashable, Sendable {
+    public var role: String   // "user" | "assistant"
+    public var text: String
+    public init(role: String, text: String) { self.role = role; self.text = text }
+}
+
+public struct PlanChatRequest: Codable, Sendable {
+    public var message: String
+    public var date: String            // the day being looked at
+    public var today: String
+    public var timezone: String
+    public var history: [PlanChatTurn]
+    public init(message: String, date: String, today: String, timezone: String, history: [PlanChatTurn] = []) {
+        self.message = message; self.date = date; self.today = today; self.timezone = timezone; self.history = history
+    }
+}
+
+public struct PlanChatResponse: Codable, Sendable {
+    public var reply: String
+    public var ops: [PlanOp]
+    public var proposalId: String?
+    public init(reply: String, ops: [PlanOp] = [], proposalId: String? = nil) { self.reply = reply; self.ops = ops; self.proposalId = proposalId }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reply = try c.decodeIfPresent(String.self, forKey: .reply) ?? ""
+        ops = try c.decodeIfPresent([PlanOp].self, forKey: .ops) ?? []
+        proposalId = try c.decodeIfPresent(String.self, forKey: .proposalId)
+    }
+    enum CodingKeys: String, CodingKey { case reply, ops, proposalId }
+}
+
+public struct PlanApplyRequest: Codable, Sendable {
+    public var ops: [PlanOp]
+    public var proposalId: String?
+    public init(ops: [PlanOp], proposalId: String? = nil) { self.ops = ops; self.proposalId = proposalId }
+}
+
+public struct OpResult: Codable, Hashable, Sendable {
+    public var index: Int
+    public var ok: Bool
+    public var error: String?
+    public init(index: Int, ok: Bool, error: String? = nil) { self.index = index; self.ok = ok; self.error = error }
+}
+
+public struct PlanApplyResponse: Codable, Sendable {
+    public var results: [OpResult]
+    public var undo: [PlanOp]?
+    public init(results: [OpResult], undo: [PlanOp]? = nil) { self.results = results; self.undo = undo }
+    public var failures: [OpResult] { results.filter { !$0.ok } }
+}

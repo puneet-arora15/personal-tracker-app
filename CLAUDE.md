@@ -1,0 +1,24 @@
+# CLAUDE.md — Tracker (native iOS)
+
+Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo (Express/Prisma/SQLite). The old Flutter app is on `main`; this is branch `native-ios`.
+
+## Where things go
+- **All logic goes in `Packages/TrackerCore`** (no UIKit/SwiftUI). It must build and test on Linux: `cd Packages/TrackerCore && swift test`. Add a test for every rule.
+- `Sources/Tracker` is SwiftUI + Apple frameworks only (views, `AppModel`, `Services/`). Keep it thin: decisions belong in Core.
+- `Sources/TrackerWidget` is the Live Activity UI. It shares `LiveActivityState` / `TrackerActivityAttributes` from Core.
+
+## Rules worth remembering
+- Swift language mode 5, iOS 17 minimum. No third-party packages.
+- A day's blocks end at `endTime`, else the end parsed from `label`, else the next block's start (capped). Gaps are legal. Deleting leaves free time. See `ScheduleMath` / `ScheduleEditor`. The closing Sleep block starts at `24:00` and is not flagged `isBookend` — use `isScheduled` / `isMidnightClose`.
+- Times are wall-clock via `DateKey.instant` (never add minutes to midnight: DST).
+- Today's server **500s on unknown fields** in `PUT /api/schedule/:id` — never send `endTime` unless `capabilities` has `block-end-times` (`TrackerAPI.sendsEndTime`).
+- Reps are whole 0–99, weight ≤ 99.99 (`InputRules`); the server rejects more.
+- `docs/schedule-editor-vectors.json` is generated: `EXPORT_VECTORS=1 swift test --filter VectorTests`. The backend must match it; a test fails when it is stale.
+
+## Verifying changes (no Xcode here)
+1. `cd Packages/TrackerCore && swift test`
+2. `scripts/contract-test.sh` — runs against the real backend on a temp DB
+3. UI/service files: `swiftc -parse` for syntax; `AppModel` + `Services` can be type-checked against stub Apple frameworks (see git history of this file for how). SwiftUI views cannot be type-checked off-Apple — keep them simple and use only well-known APIs.
+
+## Backend
+Everything the app needs from the server beyond today's API is specified in `docs/BACKEND_AGENT_README.md`.
