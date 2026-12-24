@@ -7,6 +7,11 @@
 	<!-- Live Activities / Dynamic Island -->
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<!-- Dictating to the Plan chat -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tracker listens while you dictate a message to the Plan chat.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Tracker turns what you dictate into text. This happens on your iPhone where your language allows it, otherwise Apple processes the audio.</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
