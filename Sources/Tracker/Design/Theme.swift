@@ -83,6 +83,89 @@ private struct FilledButton: View {
     }
 }
 
+/// For cards, chips and ticks that are buttons: the whole shape responds, and it dims while pressed.
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.55 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// A full-width row in a Form or List. A custom row background hides iOS's own pressed highlight, so this draws one.
+struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(configuration.role == .destructive ? Theme.red : Theme.accent)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .contentShape(Rectangle())
+            .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0))
+    }
+}
+
+/// What an `ActionRow` says when it finishes.
+enum RowResult {
+    case done(String)
+    case problem(String)
+}
+
+/// A button that fills its Form row, shows a spinner while it works and then says what happened.
+struct ActionRow: View {
+    let title: String
+    var icon: String?
+    var role: ButtonRole?
+    /// Return nil when the result is already visible, such as a dialog opening.
+    let action: @MainActor () async -> RowResult?
+
+    @State private var working = false
+    @State private var result: RowResult?
+    @State private var clear: Task<Void, Never>?
+
+    var body: some View {
+        Button(role: role) {
+            guard !working else { return }
+            Haptics.tick()
+            clear?.cancel()
+            result = nil
+            working = true
+            Task {
+                let r = await action()
+                working = false
+                result = r
+                guard r != nil else { return }
+                clear = Task {
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    if !Task.isCancelled { result = nil }
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                if let icon { Image(systemName: icon) }
+                Text(title)
+                Spacer(minLength: 8)
+                status
+            }
+        }
+        .buttonStyle(RowButtonStyle())
+        .listRowInsets(EdgeInsets())
+    }
+
+    @ViewBuilder private var status: some View {
+        if working {
+            ProgressView()
+        } else if let result {
+            switch result {
+            case .done(let text): Label(text, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.green)
+            case .problem(let text): Label(text, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.amber)
+            }
+        }
+    }
+}
+
 /// Heading above a card or a group of cards.
 struct SectionLabel: View {
     let text: String

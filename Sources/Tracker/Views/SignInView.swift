@@ -83,7 +83,8 @@ struct SignInView: View {
             .submitLabel(.go)
             .focused($focus, equals: .password)
             .onSubmit { if canSubmit { Task { await submit() } } }
-            Button { showPassword.toggle() } label: { Image(systemName: showPassword ? "eye.slash" : "eye").foregroundStyle(Theme.dim) }
+            Button { showPassword.toggle() } label: { Image(systemName: showPassword ? "eye.slash" : "eye").foregroundStyle(Theme.dim).frame(width: 36, height: 44) }
+                .buttonStyle(PressableStyle())
                 .accessibilityLabel(showPassword ? "Hide password" : "Show password")
         }
     }
@@ -135,7 +136,6 @@ struct DevicesView: View {
     @Environment(AppModel.self) private var model
     @State private var devices: [Device] = []
     @State private var newKey: String?
-    @State private var copied = false
 
     var body: some View {
         List {
@@ -147,11 +147,11 @@ struct DevicesView: View {
             .listRowBackground(Theme.card)
 
             Section {
-                Button("New Siri key") { Task { await create("Siri") } }
-                Button("New Google Home key") { Task { await create("Google Home") } }
+                ActionRow(title: "New Siri key", icon: "plus") { await create("Siri"); return nil }
+                ActionRow(title: "New Google Home key", icon: "plus") { await create("Google Home"); return nil }
                 if let newKey {
                     Text(newKey).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                    Button(copied ? "Copied" : "Copy key") { UIPasteboard.general.string = newKey; copied = true }
+                    ActionRow(title: "Copy key", icon: "doc.on.doc") { UIPasteboard.general.string = newKey; return .done("Copied") }
                 }
             } footer: {
                 Text(newKey == nil ? "These keys can only add to-dos." : "Copy the key now. It is not shown again.")
@@ -189,7 +189,6 @@ struct DevicesView: View {
     private func create(_ name: String) async {
         do {
             newKey = try await model.api?.createAutomationKey(name: name)
-            copied = false
         } catch { model.report(error) }
         await load()
     }
