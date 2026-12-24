@@ -95,7 +95,16 @@ final class AppModel {
         await loadDay(selectedDate)
         await loadTodos()
         await loadAhead()
+        await askForNotificationsOnce()
         await syncSystemSurfaces()
+    }
+
+    /// First time the app is connected and running, ask iOS for notification permission. (Until now it only
+    /// asked when you tapped a button in Settings, so notifications were silently off.) iOS shows its
+    /// prompt once; after that this does nothing.
+    private func askForNotificationsOnce() async {
+        guard notificationSettings.enabled, await NotificationService.shared.authorizationStatus() == .notDetermined else { return }
+        _ = await NotificationService.shared.requestPermission()
     }
 
     /// Called whenever the app becomes active.
