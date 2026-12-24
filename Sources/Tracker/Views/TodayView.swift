@@ -50,7 +50,7 @@ struct TodayView: View {
             }
             .refreshable {
                 await model.loadDay(model.selectedDate)
-                await model.loadTodos()
+                await model.refreshTodos()
             }
             .sheet(item: $openBlock) { ref in BlockDetailView(date: ref.date, blockID: ref.blockID) }
             .sheet(item: $editor) { BlockEditorView(target: $0) }

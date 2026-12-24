@@ -58,7 +58,7 @@ struct TasksView: View {
                 if model.supportsTodoSections { ToolbarItem(placement: .topBarLeading) { sectionMenu } }
                 ToolbarItem(placement: .topBarTrailing) { Button { editing = .new(sectionId: TodoSection.none) } label: { Image(systemName: "plus") }.accessibilityLabel("Add task") }
             }
-            .refreshable { await model.loadTodos() }
+            .refreshable { await model.refreshTodos() }
             .sheet(item: $editing) { target in
                 switch target {
                 case .new(let id): TodoEditor(todo: nil, sectionId: id)
