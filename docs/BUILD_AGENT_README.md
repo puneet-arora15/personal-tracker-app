@@ -71,7 +71,7 @@ xtool (≤ 2.0.0-beta.5 at the time of writing) links every app extension with `
 
 `Package.swift` works around it with `linkerSettings: [.unsafeFlags(["-Xlinker", "-u", "-Xlinker", "_main"])]` on the `TrackerWidget` target. Keep xtool's entry point and *add* this flag: replacing the entry point instead reportedly crashes in Apple's ExtensionFoundation on iOS 27.
 
-Check after any build/xtool upgrade: **Settings → Dynamic Island → Diagnose Live Activity** prints `executable size`; under ~150 KB it flags `EMPTY`. If upstream fixes #313 you may remove the flag, but re-test the island on a real phone first.
+Check after any build/xtool upgrade: **More → Rest timer → Diagnose Live Activity** prints `executable size`; under ~150 KB it flags `EMPTY`. If upstream fixes #313 you may remove the flag, but re-test the island on a real phone first.
 
 ## 5. Fix compile errors (the main task)
 
@@ -99,8 +99,8 @@ Ask the owner (don't fetch secrets yourself) to open the app and:
 1. enter their server URL and API key (it is stored in the iOS Keychain; never write the key to a file or commit);
 2. check **Today** shows the day with a "Now" card and a live countdown;
 3. tick an item; open a gym block and confirm a set (rest timer should run);
-4. **More → Settings →** allow notifications → "Send a test notification";
-5. Settings → Dynamic Island → toggle on → "Test: 20 s rest timer", then lock the phone: the countdown should appear in the Dynamic Island / Lock Screen;
+4. **More → Notifications →** allow notifications → "Send a test notification";
+5. More → Rest timer → toggle on → "Test: 20 s rest timer", then lock the phone: the countdown should appear in the Dynamic Island / Lock Screen;
 6. **Plan** tab: expect a note that planning chat isn't enabled on the server yet (the backend work is separate — `docs/BACKEND_AGENT_README.md`), and that messages become tasks.
 
 Capture anything odd (screenshots, `xtool` output, Console logs) and report it.

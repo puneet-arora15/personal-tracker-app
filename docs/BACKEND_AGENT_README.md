@@ -253,7 +253,7 @@ One JSON document for the weekly Claude review: per day the schedule, ticks, gym
 
 ## Deployment on the Pi
 
-`git pull && npm install && tracker-update` (it runs `prisma db push`, so the new columns appear). New `.env` keys: `PLAN_MODEL` (optional), nothing else beyond `ANTHROPIC_API_KEY`. After deploying, open the app → More → Settings: the "Planning chat" row should show a tick.
+`git pull && npm install && tracker-update` (it runs `prisma db push`, so the new columns appear). New `.env` keys: `PLAN_MODEL` (optional), nothing else beyond `ANTHROPIC_API_KEY`. After deploying, open the app → More → About: the "Planning chat" row should show a tick.
 
 ## Acceptance checklist
 
