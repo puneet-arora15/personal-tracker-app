@@ -54,7 +54,7 @@ final class PlanOpTests: XCTestCase {
     func testChatRequestSaysWhichOpsTheAppCanRead() throws {
         let data = try JSONEncoder().encode(PlanChatRequest(message: "x", date: "d", today: "d", timezone: "UTC"))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops", "week-ops", "todo-sections", "sleep-ops"])
+        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops", "week-ops", "todo-sections", "sleep-ops", "plan-rules"])
     }
 
     func testMissingOpsAndReplyDecodeAsEmpty() throws {
@@ -98,6 +98,22 @@ final class PlanOpTests: XCTestCase {
         XCTAssertEqual(PlanOp(.deleteBlock, date: "d", blockId: gym.serverID).describe(blocks: blocks), "Remove \(gym.title)")
         let todos = [Todo(id: 3, title: "Call plumber")]
         XCTAssertEqual(PlanOp(.completeTodo, todoId: 3).describe(todos: todos), "Complete “Call plumber”")
+    }
+
+    func testRuleOpsReachTheServerAndReloadOnlyTheRules() throws {
+        let op = try decode(PlanOp.self, #"{"op":"update_rule","ruleId":4,"text":"Leave 2 hours after dinner"}"#)
+        XCTAssertTrue(op.touchesRules)
+        XCTAssertFalse(op.touchesTodos || op.touchesSchedule || op.touchesWeek || op.touchesGymPlan)
+        XCTAssertEqual(op.describe(), "Change rule to: Leave 2 hours after dinner")
+        let sent = try decode(PlanOp.self, String(decoding: JSONEncoder().encode(op), as: UTF8.self))
+        XCTAssertEqual(sent.ruleId, 4)
+        XCTAssertEqual(sent.text, "Leave 2 hours after dinner")
+    }
+
+    func testARuleIsSavedAsOneLine() {
+        XCTAssertEqual(PlanRule.clean("  Leave 90 minutes\n before the gym "), "Leave 90 minutes before the gym")
+        XCTAssertNil(PlanRule.clean(" \n "))
+        XCTAssertNil(PlanRule.clean(String(repeating: "x", count: 301)))
     }
 
     func testSleepOpsKeepTheirBlocksOnTheWayBackToTheServer() throws {

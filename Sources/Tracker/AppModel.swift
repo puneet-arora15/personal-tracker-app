@@ -54,6 +54,7 @@ final class AppModel {
     var days: [String: DayData] = [:] { didSet { changes += 1 } }
     var todos: [Todo] = []
     var todoSections: [TodoSection] = []
+    var planRules: [PlanRule] = []
     var weightHistory: [WeightPoint] = []
     var badminton: [String: Set<Int>] = [:]       // week start → days with badminton
     var loading: Set<String> = []
@@ -76,6 +77,7 @@ final class AppModel {
     var today: String { DateKey.string(from: Date(), calendar: calendar) }
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
     var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
+    var supportsPlanRules: Bool { capabilities?.has(PlanRule.capability) ?? false }
     var supportsReminderImport: Bool { capabilities?.has(ReminderImport.capability) ?? false }
     var supportsHealthData: Bool { capabilities?.has(HealthSync.capability) ?? false }
 
@@ -160,7 +162,7 @@ final class AppModel {
         refreshTask = nil   // signing in again must start its own refresh
         api = nil
         capabilities = nil
-        plans = [:]; days = [:]; todos = []; todoSections = []; weightHistory = []; badminton = [:]
+        plans = [:]; days = [:]; todos = []; todoSections = []; planRules = []; weightHistory = []; badminton = [:]
         stopRest()
         NotificationService.shared.removeAll()
         WidgetService.clear()
@@ -575,6 +577,30 @@ final class AppModel {
         await loadTodos()
     }
 
+    // MARK: planning rules
+
+    func loadPlanRules() async {
+        guard let api, supportsPlanRules else { return }
+        do { planRules = try await api.planRules() } catch { report(error) }
+    }
+
+    func addPlanRule(_ text: String) async -> Bool { await editRules { try await $0.addPlanRule(text) } }
+    func updatePlanRule(_ r: PlanRule, text: String) async -> Bool { await editRules { try await $0.updatePlanRule(id: r.id, text: text) } }
+
+    func deletePlanRule(_ r: PlanRule) async {
+        planRules.removeAll { $0.id == r.id }
+        _ = await editRules { try await $0.deletePlanRule(id: r.id) }
+    }
+
+    /// Returns whether the change was saved.
+    private func editRules(_ change: (TrackerAPI) async throws -> Void) async -> Bool {
+        guard let api else { return false }
+        var saved = false
+        do { try await change(api); saved = true } catch { report(error) }
+        await loadPlanRules()
+        return saved
+    }
+
     // MARK: planning
 
     func askPlanner(_ text: String, date: String, history: [PlanChatTurn]) async throws -> PlanChatResponse {
@@ -598,6 +624,7 @@ final class AppModel {
         if ops.contains(where: \.touchesWeek) { touched.formUnion(days.keys.filter { $0 >= today }) }
         for d in touched { await loadDay(d) }
         if ops.contains(where: \.touchesTodos) { await loadTodos() }
+        if ops.contains(where: \.touchesRules) { await loadPlanRules() }
         if ops.contains(where: \.touchesGymPlan) { await loadPlans() }
         await syncSystemSurfaces()
         if results.allSatisfy(\.ok) { Haptics.success() } else { Haptics.warn() }

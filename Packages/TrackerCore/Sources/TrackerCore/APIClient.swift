@@ -252,6 +252,17 @@ public struct TrackerAPI: Sendable {
     /// The section's to-dos stay, without a section.
     public func deleteTodoSection(id: Int) async throws { try await send("DELETE", "/todo-sections/\(id)") }
 
+    // MARK: Planning rules (servers with the `plan-rules` capability)
+
+    public func planRules() async throws -> [PlanRule] { try await call([PlanRule].self, "GET", "/plan-rules") }
+
+    @discardableResult
+    public func addPlanRule(_ text: String) async throws -> PlanRule { try await call(PlanRule.self, "POST", "/plan-rules", body: ["text": text]) }
+
+    public func updatePlanRule(id: Int, text: String) async throws { try await send("PATCH", "/plan-rules/\(id)", body: ["text": text]) }
+
+    public func deletePlanRule(id: Int) async throws { try await send("DELETE", "/plan-rules/\(id)") }
+
     // MARK: Planning and schedule changes
 
     public struct Capabilities: Decodable, Sendable {

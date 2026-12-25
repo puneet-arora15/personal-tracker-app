@@ -7,7 +7,7 @@ Built with [xtool](https://xtool.sh), so you build, sign and install from Linux.
 | Tab | |
 |---|---|
 | **Today** | Week strip · a **Now** card with a live countdown · progress ring, water, weigh-in · tasks planned for the day · the timeline. Tap a block to tick items or log the workout; edit, add or delete blocks; reset a day to the template |
-| **Plan** | Chat with Claude about the day: *"move the gym to 6pm tomorrow"*, *"free up 2–4"*, *"make today lighter"*. It proposes a list of changes; you tap **Apply**. The microphone button dictates a message, for example a list of to-dos |
+| **Plan** | Chat with Claude about the day: *"move the gym to 6pm tomorrow"*, *"free up 2–4"*, *"make today lighter"*. It proposes a list of changes; you tap **Apply**. The microphone button dictates a message, for example a list of to-dos. Say *"remember that…"* to save a planning rule, or edit them in **More → My rules** |
 | **Tasks** | Overdue / today / upcoming / someday, due dates, priority |
 | **Insights** | Workouts, streak, PRs, volume, consistency, hydration, weight |
 | **More** | Activity log (copy for the weekly review) and Settings |
