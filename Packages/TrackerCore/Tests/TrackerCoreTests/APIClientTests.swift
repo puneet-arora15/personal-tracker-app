@@ -60,6 +60,59 @@ final class APIClientTests: XCTestCase {
         do { _ = try await api.todos(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .unreachable) }
     }
 
+    func testChatIsAskedAgainOnceWhenTheConnectionDrops() async throws {
+        let id = UUID()
+        var request = PlanChatRequest(message: "x", date: "d", today: "d", timezone: "UTC")
+        request.requestId = id
+        var sent: [String?] = []
+        t.handler = { _ in
+            sent.append(self.t.bodyJSON()["requestId"] as? String)
+            if sent.count == 1 { throw APIError.connectionLost }
+            return (200, #"{"reply":"ok","ops":[]}"#)
+        }
+        let r = try await api.planChat(request)
+        XCTAssertEqual(r.reply, "ok")
+        XCTAssertEqual(sent, [id.uuidString, id.uuidString])
+
+        t.handler = { _ in sent.append(nil); throw APIError.connectionLost }
+        do { _ = try await api.planChat(request); XCTFail() } catch { XCTAssertEqual(error as? APIError, .connectionLost) }
+        XCTAssertEqual(sent.count, 4)
+    }
+
+    func testAnAnswerLostWhileTheAppWasAwayIsFetchedOnReturn() async throws {
+        var sent = 0
+        t.handler = { _ in
+            sent += 1
+            if sent < 3 { throw sent == 1 ? APIError.timeout : .unreachable }
+            return (200, #"{"reply":"ok"}"#)
+        }
+        let request = PlanChatRequest(message: "x", date: "d", today: "d", timezone: "UTC")
+        let r = try await api.planChat(request) { true }
+        XCTAssertEqual(r.reply, "ok")
+        XCTAssertEqual(sent, 3)
+
+        sent = 0
+        do { _ = try await api.planChat(request); XCTFail() } catch { XCTAssertEqual(error as? APIError, .timeout) }
+        XCTAssertEqual(sent, 1, "a real timeout with the app open is shown, not repeated")
+    }
+
+    func testAnswerFromBeforeTheAppClosedIsOnlyFetched() async throws {
+        let id = UUID()
+        respond(#"{"reply":"ok"}"#)
+        _ = try await api.planChatAnswer(id)
+        XCTAssertEqual(t.last.httpMethod, "GET")
+        XCTAssertEqual(t.last.url?.path, "/api/plan/chat/\(id.uuidString)")
+    }
+
+    func testApplyIsNeverSentTwice() async {
+        var sent = 0
+        t.handler = { _ in sent += 1; throw APIError.connectionLost }
+        do { _ = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.addTodo, title: "x")])); XCTFail() } catch {
+            XCTAssertTrue(OpResult.allFailed([PlanOp(.addTodo, title: "x")], error)[0].error!.contains("Check whether this was saved"))
+        }
+        XCTAssertEqual(sent, 1)
+    }
+
     // MARK: request bodies
 
     func testToggleCheckBody() async throws {

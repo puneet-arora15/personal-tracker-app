@@ -7,6 +7,8 @@ public enum APIError: Error, LocalizedError, Equatable {
     case server(String, status: Int)
     case unreachable
     case timeout
+    /// The connection dropped while waiting, typically because iOS suspended the app.
+    case connectionLost
     case unexpectedResponse
 
     /// The server no longer accepts the key.
@@ -20,6 +22,7 @@ public enum APIError: Error, LocalizedError, Equatable {
         case .server(let m, _): return m
         case .unreachable: return "Cannot reach the server"
         case .timeout: return "The server did not respond"
+        case .connectionLost: return "The connection was lost before the server answered"
         case .unexpectedResponse: return "Unexpected response from the server"
         }
     }
@@ -33,7 +36,7 @@ public struct URLSessionTransport: Transport {
     public init() {}
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var req = request
-        req.timeoutInterval = request.url?.path.hasSuffix("/plan/chat") == true ? 95 : 30   // Claude can take a while to answer
+        req.timeoutInterval = request.url?.path.contains("/plan/chat") == true ? 95 : 30   // Claude can take a while to answer
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw APIError.unexpectedResponse }
@@ -42,6 +45,8 @@ public struct URLSessionTransport: Transport {
             throw e
         } catch let e as URLError where e.code == .timedOut {
             throw APIError.timeout
+        } catch let e as URLError where e.code == .networkConnectionLost {
+            throw APIError.connectionLost
         } catch {
             throw APIError.unreachable
         }
@@ -284,8 +289,28 @@ public struct TrackerAPI: Sendable {
 
     public func capabilities() async throws -> Capabilities { try await call(Capabilities.self, "GET", "/capabilities") }
 
-    public func planChat(_ request: PlanChatRequest) async throws -> PlanChatResponse {
-        try await call(PlanChatResponse.self, "POST", "/plan/chat", body: TrackerAPI.object(request))
+    /// Asks Claude. The server finishes the answer even if the phone goes away, and gives the same answer to the same
+    /// `requestId`, so an answer lost while the app was in the background is asked for again.
+    /// `returned` waits until the app is in front, and says whether it had left the screen since the last try.
+    public func planChat(_ request: PlanChatRequest, returned: () async -> Bool = { false }) async throws -> PlanChatResponse {
+        let body = TrackerAPI.object(request)
+        return try await untilAnswered(returned) { try await call(PlanChatResponse.self, "POST", "/plan/chat", body: body) }
+    }
+
+    /// The answer to a message sent before the app was closed. Never starts a new one: 404 if the server has none.
+    public func planChatAnswer(_ requestId: UUID, returned: () async -> Bool = { false }) async throws -> PlanChatResponse {
+        try await untilAnswered(returned) { try await call(PlanChatResponse.self, "GET", "/plan/chat/\(requestId.uuidString)") }
+    }
+
+    private func untilAnswered(_ returned: () async -> Bool, _ ask: () async throws -> PlanChatResponse) async throws -> PlanChatResponse {
+        var reconnected = false
+        while true {
+            do { return try await ask() } catch let e as APIError where [.timeout, .connectionLost, .unreachable].contains(e) {
+                if await returned() { continue }
+                guard e == .connectionLost, !reconnected else { throw e }
+                reconnected = true
+            }
+        }
     }
 
     public func planApply(_ request: PlanApplyRequest) async throws -> PlanApplyResponse {

@@ -157,6 +157,8 @@ public struct PlanChatRequest: Codable, Sendable {
     public var today: String
     public var timezone: String
     public var history: [PlanChatTurn]
+    /// The same for every try of one message, so a retry gets the answer the phone missed.
+    public var requestId: UUID?
     /// Kinds of op this app can read. The server never proposes one that isn't listed, because an unknown op fails the whole reply.
     public var supports = ["gym-ops", "week-ops", "todo-sections", "sleep-ops", PlanRule.capability]
     public init(message: String, date: String, today: String, timezone: String, history: [PlanChatTurn] = []) {
@@ -196,7 +198,7 @@ extension OpResult {
     /// The results when the whole request failed. Without an answer the server may still have made the changes,
     /// so they are never sent again automatically.
     public static func allFailed(_ ops: [PlanOp], _ error: Error) -> [OpResult] {
-        let noAnswer = [.timeout, .unreachable, .unexpectedResponse].contains(error as? APIError)
+        let noAnswer = [.timeout, .unreachable, .connectionLost, .unexpectedResponse].contains(error as? APIError)
         let text = error.localizedDescription + (noAnswer ? ". Check whether this was saved before you try again." : "")
         return ops.indices.map { OpResult(index: $0, ok: false, error: text) }
     }

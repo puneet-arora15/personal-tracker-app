@@ -183,6 +183,8 @@ Request:
 
 Optional `photo` (capability `plan-photos`): a base64 JPEG of a written plan. Claude reads it with the message, lists what it read in `reply`, and the server doesn't keep it.
 
+Optional `requestId` (at most 64 characters): the same for every try of one message. A try that arrives while the first is still running, or within 12 hours of its answer, gets that same answer without asking Claude again. The server finishes an answer even if the phone disconnects. `GET /api/plan/chat/:requestId` returns the answer (waiting for one still running) and never starts one: 404 if there is none. Failures are not kept, and neither is anything after a restart.
+
 Response:
 ```json
 { "reply": "Moved the gym to 6pm and added a call at 3. Work will resume at 3:30.",
