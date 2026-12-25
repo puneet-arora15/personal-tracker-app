@@ -340,7 +340,11 @@ final class AppModel {
     // MARK: Apple Health
 
     private static let healthSyncedKey = "health.lastSynced"
-    var lastHealthSync: String? { UserDefaults.standard.string(forKey: Self.healthSyncedKey) }
+    private static let healthCopiedAtKey = "health.lastCopiedAt"
+    /// The last day copied, which decides where the next copy starts.
+    private var lastHealthDay: String? { UserDefaults.standard.string(forKey: Self.healthSyncedKey) }
+    /// When that was. Only for showing.
+    var lastHealthCopy: Date? { UserDefaults.standard.object(forKey: Self.healthCopiedAtKey) as? Date }
 
     func setHealthSync(_ on: Bool) async {
         healthSyncProblem = nil
@@ -362,11 +366,14 @@ final class AppModel {
         defer { healthSyncing = false }
         let day = today
         do {
-            let found = try await HealthSync.run(lastSynced: lastHealthSync, today: day, api: api, calendar: calendar) {
+            let found = try await HealthSync.run(lastSynced: lastHealthDay, today: day, api: api, calendar: calendar) {
                 try await HealthService.shared.read(days: $0)
             }
             guard healthSyncEnabled else { return }   // switched off or erased meanwhile
-            if found { UserDefaults.standard.set(day, forKey: Self.healthSyncedKey) }
+            if found {
+                UserDefaults.standard.set(day, forKey: Self.healthSyncedKey)
+                UserDefaults.standard.set(Date(), forKey: Self.healthCopiedAtKey)
+            }
             healthSyncProblem = found ? nil : "Health has no data for Tracker. In the Health app, tap your picture, then Apps, then Tracker, and turn on what it may read."
         } catch {
             if (error as? APIError)?.isUnauthorized == true { report(error) }
@@ -382,6 +389,7 @@ final class AppModel {
         healthSyncEnabled = false
         healthSyncProblem = nil
         UserDefaults.standard.removeObject(forKey: Self.healthSyncedKey)
+        UserDefaults.standard.removeObject(forKey: Self.healthCopiedAtKey)
         persistSettings()
     }
 
