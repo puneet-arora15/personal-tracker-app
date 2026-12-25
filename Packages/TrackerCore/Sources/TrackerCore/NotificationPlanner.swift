@@ -108,7 +108,7 @@ public enum NotificationPlanner {
         func clock(_ d: Date) -> String { TimeOfDay(date: d, calendar: plan.calendar).display }
         return PlannedNotification(
             id: PlannedNotification.bedtimeID(plan.date), kind: .bedtime, fire: bed.addingTimeInterval(-Double(settings.windDownLead) * 60),
-            title: "🌙 Bed by \(clock(bed))", body: wake.map { "Time to wind down. Up at \(clock($0)) tomorrow." } ?? "Time to wind down.",
+            title: "🌙 Bed by \(clock(bed))", body: wake.map { "Time to wind down. Up at \(clock($0))." } ?? "Time to wind down.",
             date: plan.date, dow: DateKey.dow(plan.date, calendar: plan.calendar), blockID: nil, pendingItems: [])
     }
 
