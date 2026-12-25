@@ -114,6 +114,8 @@ final class LiveActivityService {
             out.append("5. Start a 30 s test activity: FAILED — \(Self.describe(error))")
         }
         if let e = lastError { out.append("Last error: \(e)") }
+        out.append("6. Lock Screen widget: \(await WidgetService.status())")
+        out.append("   \(WidgetStore.sharingReport)")
         return out.joined(separator: "\n")
     }
 

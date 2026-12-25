@@ -126,6 +126,16 @@ final class SleepPlanTests: XCTestCase {
         XCTAssertEqual(bed.body, "Time to wind down. Up at 5:30 AM tomorrow.")
     }
 
+    func testOneBedtimeReminderWhileTheWidgetShowsTheBlocks() {
+        let days = [NotificationDay(plan: plan(today, first: "6:30"), checks: [:])]
+        func kinds(_ sleep: SleepSettings) -> [PlannedNotification.Kind] {
+            NotificationPlanner.plan(days: days, now: at(today, "05:00"), settings: NotificationSettings(), widgetShowsBlocks: true, sleep: sleep).map(\.kind)
+        }
+        XCTAssertEqual(kinds(settings), [.dayReview, .bedtime])
+        settings.windDown = false
+        XCTAssertEqual(kinds(settings), [.dayReview, .blockStart])
+    }
+
     func testWindDownOffBringsBackTheSleepBlockReminder() {
         settings.windDown = false
         let n = notifications([plan(today, first: "6:30")])
