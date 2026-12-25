@@ -1,0 +1,8 @@
+# One grouped pull request a month. The Swift packages have no outside dependencies, so only the actions need updates
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ["*"] }
