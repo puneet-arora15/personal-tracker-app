@@ -12,6 +12,7 @@ struct PlanChatView: View {
     /// Photos sent since the app was opened. They are not saved.
     @State private var photos: [UUID: AttachedPhoto] = [:]
     @State private var confirmClear = false
+    @State private var choosingDay = false
     @State private var shown = false
     @State private var input = ""
     @State private var planDate = ""
@@ -25,51 +26,10 @@ struct PlanChatView: View {
     private var messages: [PlanChatMessage] { model.chat.messages }
     private var sending: Bool { model.chat.waiting != nil }
 
-    private let suggestions = [
-        "Move the gym to 6pm tomorrow",
-        "Free up 2–4pm this afternoon",
-        "Add a 30 min walk after lunch",
-        "Make today lighter — I'm tired",
-        "Raise my lat pulldown by 2kg",
-        "Every Tuesday, start dinner at 7:30pm",
-        "Get me to bed by 11 and up at 6 tomorrow",
-        "Add 'call plumber' to my tasks for Friday",
-    ]
-    private let ruleSuggestion = "Remember: leave at least 1 h 30 min between a meal and the gym"
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                contextBar
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 12) {
-                            if messages.isEmpty { emptyState }
-                            ForEach(Array(messages.enumerated()), id: \.element.id) { index, m in
-                                VStack(spacing: 12) {
-                                    if model.chat.startsDay(at: index) { dayHeader(m.sentAt) }
-                                    MessageView(message: m, photo: photos[m.id]?.image, retry: retryAction(m),
-                                                apply: { Task { await model.applyProposal(m.id) } },
-                                                dismiss: { model.editChat { $0.dismiss(m.id) } })
-                                }
-                                .id(m.id)
-                            }
-                            if sending { HStack { ProgressView(); Text("Thinking…").font(.subheadline).foregroundStyle(Theme.dim); Spacer() }.padding(.horizontal) }
-                        }
-                        .padding(16)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .contentShape(Rectangle())
-                    .onTapGesture { focused = false }
-                    .onChange(of: messages.last?.id) { _, last in
-                        if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
-                    }
-                    .onAppear {
-                        guard !shown else { return }   // coming back from another tab keeps your place
-                        shown = true
-                        if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
-                    }
-                }
+                if messages.isEmpty { newChat } else { conversation }
                 composer
             }
             .screenBackground()
@@ -83,12 +43,17 @@ struct PlanChatView: View {
                             .accessibilityHint("Closes the keyboard")
                     }
                 }
+                ToolbarItem(placement: .principal) { dayMenu }
                 ToolbarItem(placement: .topBarTrailing) {
                     if !messages.isEmpty {
-                        Button { confirmClear = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear chat")
+                        Menu {
+                            Button(role: .destructive) { confirmClear = true } label: { Label("Delete chat", systemImage: "trash") }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel("Chat options")
                     }
                 }
             }
+            .sheet(isPresented: $choosingDay) { dayPicker }
             .confirmationDialog("Delete this chat?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Delete chat", role: .destructive) { model.editChat { $0 = PlanChatHistory() }; photos = [:] }
             } message: {
@@ -116,10 +81,56 @@ struct PlanChatView: View {
 
     // MARK: pieces
 
-    private func dayHeader(_ date: Date) -> some View {
-        let key = DateKey.string(from: date)
-        let text = key == model.today ? "Today" : date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
-        return Text(text).font(.caption.weight(.semibold)).foregroundStyle(Theme.dim).padding(.top, 8)
+    private var conversation: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 18) {
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, m in
+                        VStack(spacing: 18) {
+                            if model.chat.startsDay(at: index) {
+                                Text(dayName(DateKey.string(from: m.sentAt))).font(.caption.weight(.semibold)).foregroundStyle(Theme.dim)
+                            }
+                            PlanMessageView(message: m, photo: photos[m.id]?.image, retry: retryAction(m),
+                                            apply: { Task { await model.applyProposal(m.id) } },
+                                            dismiss: { model.editChat { $0.dismiss(m.id) } })
+                        }
+                        .id(m.id)
+                    }
+                    if sending { working }
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .contentShape(Rectangle())
+            .onTapGesture { focused = false }
+            .onChange(of: messages.last?.id) { _, last in
+                if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
+            }
+            .onAppear {
+                guard !shown else { return }   // coming back from another tab keeps your place
+                shown = true
+                if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+            }
+        }
+    }
+
+    private var working: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "ellipsis").font(.system(size: 22, weight: .bold)).foregroundStyle(Theme.accent)
+                .symbolEffect(.variableColor.iterative)
+                .accessibilityHidden(true)
+            Text("Working on it. You can leave the app.").font(.subheadline).foregroundStyle(Theme.dim)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// "Today", "Tomorrow", "Yesterday" or "Mon 29 Dec".
+    private func dayName(_ key: String) -> String {
+        if key == model.today { return "Today" }
+        if key == DateKey.adding(days: 1, to: model.today) { return "Tomorrow" }
+        if key == DateKey.adding(days: -1, to: model.today) { return "Yesterday" }
+        guard let date = DateKey.date(from: key) else { return key }
+        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 
     private var defaultDate: String {
@@ -127,76 +138,100 @@ struct PlanChatView: View {
         return hour >= 18 ? DateKey.adding(days: 1, to: model.today) : model.today
     }
 
-    private var contextBar: some View {
-        HStack(spacing: 8) {
-            Text("Planning").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
-            ForEach([model.today, DateKey.adding(days: 1, to: model.today)], id: \.self) { key in
-                Button { planDate = key } label: {
-                    Text(key == model.today ? "Today" : "Tomorrow").font(.footnote.weight(.bold))
-                        .padding(.horizontal, 14).frame(height: 36)
-                        .background(planDate == key ? Theme.accent : Theme.card, in: Capsule())
-                        .foregroundStyle(planDate == key ? Color.black : Color.primary)
-                }.buttonStyle(PressableStyle())
+    private var planDay: String { planDate.isEmpty ? model.today : planDate }
+
+    private var dayMenu: some View {
+        Menu {
+            Button("Today") { planDate = model.today }
+            Button("Tomorrow") { planDate = DateKey.adding(days: 1, to: model.today) }
+            Button("Another day…") { focused = false; choosingDay = true }
+        } label: {
+            HStack(spacing: 5) {
+                Text("Planning").foregroundStyle(Theme.dim)
+                Text(dayName(planDay)).fontWeight(.semibold).foregroundStyle(Color.primary)
+                Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(Color.primary)
             }
-            DatePicker("", selection: dateBinding, displayedComponents: .date).labelsHidden()
-            Spacer()
+            .font(.callout)
+            .frame(minHeight: 44)
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Theme.bg)
+        .accessibilityLabel("Planning \(dayName(planDay)). Change day")
+    }
+
+    private var dayPicker: some View {
+        VStack(spacing: 12) {
+            DatePicker("Day to plan", selection: dateBinding, displayedComponents: .date).datePickerStyle(.graphical)
+            Button("Done") { choosingDay = false }.buttonStyle(PrimaryButtonStyle())
+        }
+        .padding(16)
+        .presentationDetents([.medium, .large])
     }
 
     private var dateBinding: Binding<Date> {
-        Binding(get: { DateKey.date(from: planDate.isEmpty ? model.today : planDate) ?? Date() },
+        Binding(get: { DateKey.date(from: planDay) ?? Date() },
                 set: { planDate = DateKey.string(from: $0) })
     }
 
-    private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: "sparkles").font(.system(size: 26, weight: .semibold)).foregroundStyle(.black)
-                .frame(width: 60, height: 60).background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityHidden(true)
-            Text("Tell me how you want the day to change").font(.system(.title2, design: .rounded, weight: .bold))
-            Text("I'll propose edits to your schedule, tasks, gym plan and repeating week. Nothing changes until you tap Apply.")
-                .font(.subheadline).foregroundStyle(Theme.dim)
-            Label("Tap the microphone and say everything you need to do. Each thing becomes its own task.", systemImage: "mic.fill")
-                .font(.subheadline).foregroundStyle(Theme.dim)
-            if model.supportsPlanPhotos {
-                Label("Wrote your day in a notebook? Tap the camera and send a photo of the page.", systemImage: "camera.fill")
-                    .font(.subheadline).foregroundStyle(Theme.dim)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Try asking").padding(.top, 8)
-                ForEach(suggestions + (model.supportsPlanRules ? [ruleSuggestion] : []), id: \.self) { s in
-                    Button { Task { await send(s) } } label: {
-                        HStack {
-                            Text(s).font(.subheadline).multilineTextAlignment(.leading)
-                            Spacer(minLength: 8)
-                            Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(Theme.dim)
+    /// Sits just above the message box, within reach of the thumb.
+    private var newChat: some View {
+        GeometryReader { space in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("What should change \(dayInSentence)?").font(.system(.title, design: .rounded, weight: .bold))
+                    VStack(spacing: 0) {
+                        idea("🏋️", "Move the gym to 6 PM")
+                        Divider().overlay(Theme.line)
+                        idea("🌿", "Make the day lighter")
+                        if model.supportsPlanPhotos {
+                            Divider().overlay(Theme.line)
+                            Menu { photoButtons } label: { ideaRow("📓", "Send a photo of my notebook") }.disabled(dictating)
                         }
-                        .padding(.horizontal, 14).padding(.vertical, 13)
-                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
-                    }.buttonStyle(PressableStyle())
+                        Divider().overlay(Theme.line)
+                        Button { toggleDictation() } label: { ideaRow("✅", "Add tasks by voice") }.buttonStyle(PressableStyle()).disabled(dictating)
+                    }
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.line))
+                    if !model.supportsPlanChat {
+                        Label("Planning chat isn't set up on the server.", systemImage: "info.circle")
+                            .font(.footnote).foregroundStyle(Theme.amber)
+                    }
                 }
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: .bottomLeading)
+                .contentShape(Rectangle())
+                .onTapGesture { focused = false }
             }
-            if !model.supportsPlanChat {
-                Label("Planning chat isn't set up on the server.", systemImage: "info.circle")
-                    .font(.footnote).foregroundStyle(Theme.amber)
-            }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 20)
+    }
+
+    private var dayInSentence: String {
+        let name = dayName(planDay)
+        return ["Today", "Tomorrow", "Yesterday"].contains(name) ? name.lowercased() : "on \(name)"
+    }
+
+    private func idea(_ emoji: String, _ text: String) -> some View {
+        Button { Task { await send(text) } } label: { ideaRow(emoji, text) }.buttonStyle(PressableStyle())
+    }
+
+    private func ideaRow(_ emoji: String, _ text: String) -> some View {
+        HStack(spacing: 12) {
+            EmojiTile(emoji: emoji, size: 38)
+            Text(text).font(.callout).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
     private var dictating: Bool { dictation.state != .idle }
-    private var canSend: Bool { PlanPhoto.message(typed: input, hasPhoto: photo != nil) != nil && !sending && dictation.state != .finishing }
+    private var canSend: Bool { hasDraft && !sending && dictation.state != .finishing }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let photo { attachment(photo) }
             inputRow
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Theme.bg)
     }
 
@@ -214,41 +249,63 @@ struct PlanChatView: View {
         }
     }
 
-    private var photoMenu: some View {
-        Menu {
-            if CameraView.isAvailable {
-                Button { focused = false; takingPhoto = true } label: { Label("Take a photo", systemImage: "camera") }
-            }
-            Button { focused = false; choosingPhoto = true } label: { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
-        } label: {
-            Image(systemName: "camera.circle.fill").font(.system(size: 38)).foregroundStyle(Color.primary)
+    @ViewBuilder private var photoButtons: some View {
+        if CameraView.isAvailable {
+            Button { focused = false; takingPhoto = true } label: { Label("Take a photo", systemImage: "camera") }
         }
-        .disabled(sending || dictating)
-        .accessibilityLabel("Add a photo of your schedule")
+        Button { focused = false; choosingPhoto = true } label: { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
     }
 
+    /// Photos, and dictating onto the end of what is already typed.
+    private var plusMenu: some View {
+        Menu {
+            if model.supportsPlanPhotos { photoButtons }
+            Button { toggleDictation() } label: { Label("Dictate", systemImage: "mic") }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Color.primary).frame(width: 44, height: 44)
+        }
+        .disabled(sending || dictating)
+        .accessibilityLabel("Add a photo or dictate")
+    }
+
+    private var hasDraft: Bool { PlanPhoto.message(typed: input, hasPhoto: photo != nil) != nil }
+
     private var inputRow: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            if model.supportsPlanPhotos { photoMenu }
-            TextField(dictation.state == .listening ? "Listening…" : "Ask for a change…", text: $input, axis: .vertical)
+        HStack(alignment: .bottom, spacing: 2) {
+            plusMenu
+            TextField(dictation.state == .listening ? "Listening…" : "Ask for a change", text: $input, axis: .vertical)
                 .lineLimit(1...5).focused($focused)
                 .disabled(dictating)
-                .padding(.vertical, 12)
-                .inputBox(focused: focused || dictation.state == .listening, height: nil)
+                .padding(.vertical, 11)
                 .onSubmit { submit() }
-            Button { toggleDictation() } label: {
-                Image(systemName: dictation.state == .listening ? "stop.circle.fill" : "mic.circle.fill").font(.system(size: 38))
-                    .foregroundStyle(dictation.state == .listening ? Theme.red : Color.primary)
-            }
-            .disabled(sending || dictation.state == .starting || dictation.state == .finishing)
-            .accessibilityLabel(dictation.state == .listening ? "Stop dictating" : "Dictate")
-            Button { submit() } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 38))
-                    .foregroundStyle(canSend ? Theme.accent : Theme.dim)
-            }
-            .disabled(!canSend)
-            .accessibilityLabel("Send")
+            if dictating || !hasDraft { microphone }
+            if hasDraft { sendButton }
         }
+        .padding(4)
+        .background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
+            .stroke(focused || dictation.state == .listening ? Theme.accent.opacity(0.5) : Theme.line))
+    }
+
+    private var microphone: some View {
+        Button { toggleDictation() } label: {
+            Image(systemName: dictation.state == .listening ? "stop.circle.fill" : "mic")
+                .font(.system(size: dictation.state == .listening ? 28 : 20, weight: .medium))
+                .foregroundStyle(dictation.state == .listening ? Theme.red : Color.primary)
+                .frame(width: 44, height: 44)
+        }
+        .disabled(sending || dictation.state == .starting || dictation.state == .finishing)
+        .accessibilityLabel(dictation.state == .listening ? "Stop dictating" : "Dictate")
+    }
+
+    private var sendButton: some View {
+        Button { submit() } label: {
+            Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(.black)
+                .frame(width: 36, height: 36).background(canSend ? Theme.accent : Theme.dim, in: Circle())
+                .frame(width: 44, height: 44)
+        }
+        .disabled(!canSend)
+        .accessibilityLabel("Send")
     }
 
     // MARK: actions
@@ -299,7 +356,7 @@ struct PlanChatView: View {
     }
 
     private func send(_ text: String, photo sent: AttachedPhoto? = nil) async {
-        let date = planDate.isEmpty ? model.today : planDate
+        let date = planDay
         let m = model.editChat { $0.send(text, date: date, hasPhoto: sent != nil) }
         photos[m.id] = sent
         await model.ask(m, photo: sent?.data)
@@ -315,134 +372,4 @@ struct PlanChatView: View {
     }
 
     private func note(_ text: String) { model.editChat { $0.note(text) } }
-}
-
-struct MessageView: View {
-    @Environment(AppModel.self) private var model
-    let message: PlanChatMessage
-    let photo: UIImage?
-    let retry: (() -> Void)?
-    let apply: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        content.contextMenu { copyButton }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch message.role {
-        case .user:
-            HStack { Spacer(minLength: 40)
-                VStack(alignment: .trailing, spacing: 6) {
-                    if let photo {
-                        Image(uiImage: photo).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 260)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .accessibilityLabel("Your photo")
-                    }
-                    Text(message.text).padding(.horizontal, 14).padding(.vertical, 10)
-                        .foregroundStyle(.black).background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    if message.hadPhoto && photo == nil {
-                        Label("Sent with a photo, which isn't kept", systemImage: "camera").font(.caption).foregroundStyle(Theme.dim)
-                    }
-                    if let failure = message.failure { failed(failure) }
-                }
-            }
-        case .notice:
-            Label(message.text, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Theme.amber)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        case .assistant:
-            HStack { assistantCard; Spacer(minLength: 24) }
-        }
-    }
-
-    private var copyButton: some View {
-        Button { UIPasteboard.general.string = message.text; Haptics.tick() } label: { Label("Copy", systemImage: "doc.on.doc") }
-    }
-
-    private func failed(_ reason: String) -> some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            Label(reason, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Theme.amber)
-            if message.hadPhoto && retry == nil {
-                Text("To try again, add the photo and send it again.").font(.footnote).foregroundStyle(Theme.dim)
-            }
-            HStack(spacing: 20) {
-                copyButton
-                if let retry { Button(action: retry) { Label("Retry", systemImage: "arrow.clockwise") } }
-            }
-            .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
-        }
-    }
-
-    private var assistantCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !message.text.isEmpty { Text(message.text).font(.subheadline) }
-            if !message.ops.isEmpty { proposal }
-        }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
-    }
-
-    private var proposal: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider().overlay(Theme.line)
-            SectionLabel(text: "Proposed changes")
-            ForEach(Array(message.ops.enumerated()), id: \.element.id) { index, op in
-                HStack(alignment: .top, spacing: 8) {
-                    resultIcon(index).frame(width: 18)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(op.describe(blocks: model.days[op.date ?? ""]?.blocks ?? [], todos: model.todos)).font(.subheadline)
-                        if let d = op.date, d != model.today { Text(dayText(d)).font(.caption).foregroundStyle(Theme.dim) }
-                        if let err = errorText(index) { Text(err).font(.caption).foregroundStyle(Theme.red) }
-                        if let note = noteText(index) { Text(note).font(.caption).foregroundStyle(Theme.amber) }
-                    }
-                }
-            }
-            switch message.outcome {
-            case .pending:
-                HStack {
-                    Button { apply() } label: { Text("Apply \(message.ops.count) change\(message.ops.count == 1 ? "" : "s")") }
-                        .buttonStyle(PrimaryButtonStyle())
-                    Button("Dismiss", action: dismiss).buttonStyle(SecondaryButtonStyle()).frame(width: 104)
-                }
-            case .applied(let results):
-                let failed = results.filter { !$0.ok }.count
-                Label(failed == 0 ? "Applied" : "\(results.count - failed) applied, \(failed) failed", systemImage: failed == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(failed == 0 ? Theme.green : Theme.amber)
-            case .applying:
-                HStack(spacing: 8) { ProgressView(); Text("Applying…").font(.subheadline).foregroundStyle(Theme.dim) }
-            case .expired:
-                Label("Not applied. The app was closed since, so ask again if you still want this.", systemImage: "clock.arrow.circlepath")
-                    .font(.subheadline).foregroundStyle(Theme.dim)
-            case .unknown:
-                Label("The app closed while applying this. Check your plan to see whether it was saved.", systemImage: "questionmark.circle")
-                    .font(.subheadline).foregroundStyle(Theme.amber)
-            case .dismissed:
-                Label("Dismissed", systemImage: "xmark.circle").font(.subheadline).foregroundStyle(Theme.dim)
-            }
-        }
-    }
-
-    @ViewBuilder private func resultIcon(_ index: Int) -> some View {
-        if case .applied(let results) = message.outcome, let r = results.first(where: { $0.index == index }) {
-            Image(systemName: r.ok ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(r.ok ? Theme.green : Theme.red)
-        } else {
-            Image(systemName: "circle.dashed").foregroundStyle(Theme.dim)
-        }
-    }
-
-    private func errorText(_ index: Int) -> String? {
-        if case .applied(let results) = message.outcome { return results.first { $0.index == index && !$0.ok }?.error }
-        return nil
-    }
-
-    private func noteText(_ index: Int) -> String? {
-        if case .applied(let results) = message.outcome { return results.first { $0.index == index }?.note }
-        return nil
-    }
-
-    private func dayText(_ key: String) -> String {
-        guard let d = DateKey.date(from: key) else { return key }
-        return d.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
-    }
 }

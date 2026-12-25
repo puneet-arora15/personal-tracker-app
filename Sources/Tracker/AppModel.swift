@@ -664,7 +664,9 @@ final class AppModel {
                 defer { seen = timesLeft }
                 return timesLeft != seen
             }
-            editChat { $0.answer(id, with: response) }
+            for day in Set(response.ops.compactMap(\.date)) where days[day] == nil { await loadDay(day) }   // to show the old times
+            let rows = PlanOpRow.rows(for: response.ops, blocks: { days[$0]?.blocks ?? [] }, todos: todos)
+            editChat { $0.answer(id, with: response, rows: rows) }
         } catch {
             editChat { $0.fail(id, error.localizedDescription) }
         }

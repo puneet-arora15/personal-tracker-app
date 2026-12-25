@@ -26,6 +26,8 @@ public struct PlanChatMessage: Codable, Hashable, Identifiable, Sendable {
     /// User messages: why no answer came.
     public var failure: String?
     public var ops: [PlanOp] = []
+    /// What to show for each of `ops`.
+    public var rows: [PlanOpRow] = []
     public var proposalId: String?
     public var outcome = Outcome.pending
 }
@@ -73,10 +75,11 @@ public struct PlanChatHistory: Codable, Hashable, Sendable {
     }
 
     /// Adds Claude's answer, unless the chat was cleared while waiting for it.
-    public mutating func answer(_ id: UUID, with r: PlanChatResponse, now: Date = Date()) {
+    public mutating func answer(_ id: UUID, with r: PlanChatResponse, rows: [PlanOpRow]? = nil, now: Date = Date()) {
         guard let i = index(id) else { return }
         messages[i].waiting = false
-        append(PlanChatMessage(role: .assistant, text: r.reply, sentAt: now, ops: r.ops, proposalId: r.proposalId))
+        append(PlanChatMessage(role: .assistant, text: r.reply, sentAt: now, ops: r.ops,
+                               rows: rows ?? PlanOpRow.rows(for: r.ops, blocks: { _ in [] }), proposalId: r.proposalId))
     }
 
     public mutating func fail(_ id: UUID, _ reason: String) {
@@ -107,6 +110,12 @@ public struct PlanChatHistory: Codable, Hashable, Sendable {
     }
 
     // MARK: reading
+
+    /// One line for changes that were applied or dismissed, such as "Gym and 2 more".
+    public static func shortList(_ rows: [PlanOpRow]) -> String {
+        guard let first = rows.first else { return "" }
+        return first.title + (rows.count > 1 ? " and \(rows.count - 1) more" : "")
+    }
 
     /// Whether message `index` is the first of its day.
     public func startsDay(at index: Int, calendar: Calendar = .current) -> Bool {

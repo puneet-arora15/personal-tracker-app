@@ -29,6 +29,8 @@ final class PlanChatHistoryTests: XCTestCase {
         XCTAssertTrue(again.messages[0].hadPhoto)
         XCTAssertEqual(again.messages[1].ops.first?.title, "x")
         XCTAssertEqual(again.messages[1].outcome, .applied(results))
+        XCTAssertEqual(again.messages[1].rows, h.messages[1].rows)
+        XCTAssertEqual(again.messages[1].rows.count, 1)
     }
 
     func testAMissingOrBrokenFileIsAnEmptyChat() throws {
@@ -99,6 +101,12 @@ final class PlanChatHistoryTests: XCTestCase {
         XCTAssertEqual(h.context(for: m.id, now: noon), [PlanChatTurn(role: "user", text: "hi"), PlanChatTurn(role: "assistant", text: "Moved it.")])
         for _ in 0..<10 { h.answer(h.send("more", date: day, now: noon).id, with: proposal, now: noon) }
         XCTAssertEqual(h.context(for: h.send("last", date: day, now: noon).id, now: noon).count, 8)
+    }
+
+    func testAppliedChangesFoldToOneLine() {
+        let row = PlanOpRow(emoji: "", title: "Gym")
+        XCTAssertEqual(PlanChatHistory.shortList([row]), "Gym")
+        XCTAssertEqual(PlanChatHistory.shortList([row, row, row]), "Gym and 2 more")
     }
 
     func testAnAnswerToAClearedChatIsDropped() {

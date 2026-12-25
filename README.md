@@ -106,6 +106,6 @@ The contract tests drive the real server through the same code the app uses: add
 
 Nothing changes on the server until you tap **Apply** in Plan chat. Manual edits are the same operations. Block deletes can't touch the Sleep blocks.
 
-The Plan chat stays on the phone (the newest 200 messages, without photos) until you tap the bin or sign out. You can leave the app while Claude is answering: the server finishes, and the app fetches the answer when you come back. A message that got no answer has **Copy** and **Retry**; hold any other message to copy it. Changes you hadn't applied when the app closed can't be applied later, because the day may have changed: ask again.
+The Plan chat stays on the phone (the newest 200 messages, without photos) until you tap the bin or sign out. You can leave the app while Claude is answering: the server finishes, and the app fetches the answer when you come back. A message that got no answer has **Copy** and **Retry**; hold any other message to copy it. The **+** button adds a photo or dictates; the title at the top picks the day. Changes you hadn't applied when the app closed can't be applied later, because the day may have changed: ask again.
 
 You sign in with Firebase (email and password). The password goes to Firebase only; the server then gives this phone its own key, which is kept in the Keychain, never copied to another phone and never written to local preferences. **More → Devices** lists signed-in phones, revokes them, and makes keys for Siri and Google Home that can only add to-dos.
