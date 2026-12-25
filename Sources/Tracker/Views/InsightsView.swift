@@ -6,6 +6,7 @@ struct InsightsView: View {
     @State private var days = 14
     @State private var stats: Stats?
     @State private var failed: String?
+    @State private var health: HealthStats?
     private let ranges: [(String, Int)] = [("7D", 7), ("14D", 14), ("30D", 30), ("90D", 90), ("All", 3650)]
 
     var body: some View {
@@ -29,9 +30,11 @@ struct InsightsView: View {
     private func load() async {
         guard let api = model.api else { return }
         do { stats = try await api.stats(days: days); failed = nil } catch { failed = error.localizedDescription }
+        if model.supportsHealthData, let fresh = try? await api.health(days: days) { health = fresh }
     }
 
     @ViewBuilder private func content(_ s: Stats) -> some View {
+        if let health, !health.isEmpty { healthContent(health) }
         section("Momentum") {
             tiles([(String(s.workouts.thisWeek), "This week"), (String(s.workouts.lastWeek), "Last week"),
                    ("\(s.workouts.streak)d", "Streak"), (s.workouts.daysSinceLast.map { "\($0)d" } ?? "—", "Since last")])
@@ -75,11 +78,11 @@ struct InsightsView: View {
         }
     }
 
-    private func section<C: View>(_ title: String, @ViewBuilder _ body: () -> C) -> some View {
+    func section<C: View>(_ title: String, @ViewBuilder _ body: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 12) { Text(title).font(.system(.title2, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader); body() }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func tiles(_ items: [(String, String)]) -> some View {
+    func tiles(_ items: [(String, String)]) -> some View {
         HStack(spacing: 8) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, t in
                 VStack(spacing: 4) {
@@ -93,7 +96,7 @@ struct InsightsView: View {
         }
     }
 
-    private func bars(_ title: String, _ points: [(String, Double)]) -> some View {
+    func bars(_ title: String, _ points: [(String, Double)]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: title)
             BarChart(points: points).frame(height: 130)

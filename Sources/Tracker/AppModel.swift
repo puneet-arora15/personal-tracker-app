@@ -42,6 +42,10 @@ final class AppModel {
     private(set) var reminderImportEnabled = false
     /// Why reminders are not being imported, shown under the switch.
     private(set) var reminderImportProblem: String?
+    private(set) var healthSyncEnabled = false
+    /// Why Apple Health is not being copied, shown under the switch.
+    private(set) var healthSyncProblem: String?
+    private(set) var healthSyncing = false
 
     // MARK: server state
     private(set) var api: TrackerAPI?
@@ -73,6 +77,7 @@ final class AppModel {
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
     var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
     var supportsReminderImport: Bool { capabilities?.has(ReminderImport.capability) ?? false }
+    var supportsHealthData: Bool { capabilities?.has(HealthSync.capability) ?? false }
 
     // MARK: lifecycle
 
@@ -186,6 +191,7 @@ final class AppModel {
         _ = await (todos, plans)
         await askForNotificationsOnce()
         await syncSystemSurfaces()
+        await syncHealth()   // last: nothing else on screen waits for it
     }
 
     /// First time the app is connected and running, ask iOS for notification permission. (Until now it only
@@ -326,6 +332,54 @@ final class AppModel {
         } catch {
             reminderImportProblem = "Imported, but some reminders could not be removed from Reminders. The next refresh tries again."
         }
+    }
+
+    // MARK: Apple Health
+
+    private static let healthSyncedKey = "health.lastSynced"
+    var lastHealthSync: String? { UserDefaults.standard.string(forKey: Self.healthSyncedKey) }
+
+    func setHealthSync(_ on: Bool) async {
+        healthSyncProblem = nil
+        if on {
+            do { try await HealthService.shared.requestAccess() } catch {
+                healthSyncProblem = "Apple Health isn't available: \(error.localizedDescription)"
+                return
+            }
+        }
+        healthSyncEnabled = on
+        persistSettings()
+        if on { await syncHealth() }
+    }
+
+    /// Runs only while the app is open: iOS locks Health data when the phone is locked.
+    private func syncHealth() async {
+        guard let api, healthSyncEnabled, supportsHealthData, !healthSyncing else { return }
+        healthSyncing = true
+        defer { healthSyncing = false }
+        let day = today
+        do {
+            let found = try await HealthSync.run(lastSynced: lastHealthSync, today: day, api: api, calendar: calendar) {
+                try await HealthService.shared.read(days: $0)
+            }
+            guard healthSyncEnabled else { return }   // switched off or erased meanwhile
+            if found { UserDefaults.standard.set(day, forKey: Self.healthSyncedKey) }
+            healthSyncProblem = found ? nil : "Health has no data for Tracker. In the Health app, tap your picture, then Apps, then Tracker, and turn on what it may read."
+        } catch {
+            if (error as? APIError)?.isUnauthorized == true { report(error) }
+            healthSyncProblem = "Not copied: \(error.localizedDescription). The next refresh tries again."
+        }
+    }
+
+    /// Erases the server's copy and stops copying. Apple Health itself is not changed.
+    func eraseHealthData() async {
+        guard let api else { return }
+        guard !healthSyncing else { return show("Health data is still being copied. Try again in a moment.") }
+        do { try await api.deleteHealth() } catch { report(error); return }
+        healthSyncEnabled = false
+        healthSyncProblem = nil
+        UserDefaults.standard.removeObject(forKey: Self.healthSyncedKey)
+        persistSettings()
     }
 
     // MARK: derived
@@ -640,6 +694,7 @@ final class AppModel {
         var liveActivity: Bool
         // Missing in settings saved by earlier versions.
         var reminderImport: Bool?
+        var healthSync: Bool?
         var widgetReplacesReminders: Bool?
         var sleep: SleepSettings?
     }
@@ -648,6 +703,7 @@ final class AppModel {
         if let data = UserDefaults.standard.data(forKey: "settings"), let s = try? JSONDecoder().decode(Stored.self, from: data) {
             notificationSettings = s.notifications; liveActivityEnabled = s.liveActivity
             reminderImportEnabled = s.reminderImport ?? false
+            healthSyncEnabled = s.healthSync ?? false
             sleepSettings = s.sleep ?? SleepSettings()
             widgetReplacesReminders = s.widgetReplacesReminders ?? true
         }
@@ -657,7 +713,7 @@ final class AppModel {
 
     func persistSettings() {
         let s = Stored(notifications: notificationSettings, liveActivity: liveActivityEnabled, reminderImport: reminderImportEnabled,
-                       widgetReplacesReminders: widgetReplacesReminders, sleep: sleepSettings)
+                       healthSync: healthSyncEnabled, widgetReplacesReminders: widgetReplacesReminders, sleep: sleepSettings)
         if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: "settings") }
     }
 

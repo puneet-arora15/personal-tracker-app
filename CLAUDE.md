@@ -16,6 +16,7 @@ Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo 
 - The wake-up alarm (`WakeAlarmService`, AlarmKit) has no snooze on purpose: a snooze is a countdown Live Activity and needs widget code. `WakeAlarmPlanner` keeps existing alarms when a day could not be loaded; never cancel before adding.
 - Reps are whole 0–99, weight ≤ 99.99 (`InputRules`); the server rejects more.
 - Sign-in: `SignIn.swift` calls Firebase's REST API (no SDK), then `POST /api/session` swaps the ID token for this phone's own `trk_` key. A 401 signs the app out. There is no pasted-key option, and the server address is fixed in `AppModel.server`. Never store the phone key outside the Keychain.
+- Apple Health is read-only and copied to the server while the app is open (`HealthSync`, `HealthService`). The planning chat must not get it unless the owner asks. Entitlements live in `Support/Tracker.entitlements`; `healthkit` works with a free Apple ID, `healthkit.background-delivery` does not get through xtool on one.
 - The app shares the schedule with the widget through an App Group, or a team-wide Keychain group when the signer left App Groups out (`WidgetStore.shared`). Signing tools rename groups, so names come from the signing profile, never from `Support/*.entitlements`. A free Apple ID allows one group per app.
 
 ## xtool workaround (do not remove)

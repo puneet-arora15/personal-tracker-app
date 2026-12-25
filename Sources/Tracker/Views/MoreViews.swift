@@ -109,6 +109,7 @@ struct SettingsView: View {
     @State private var reviewTime = Date()
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
     @State private var report = ""
+    @State private var confirmEraseHealth = false
     @State private var widgetStatus = WidgetService.Status.notAdded
 
     var body: some View {
@@ -181,6 +182,8 @@ struct SettingsView: View {
                          : "Needs a newer version of the tracker server.")
                 }
 
+                healthSection
+
                 Section("About") {
                     LabeledContent("Today") { Text(model.today) }
                     LabeledContent("Server") { Text(AppModel.server).lineLimit(1).truncationMode(.middle) }
@@ -191,6 +194,9 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .screenBackground()
         .navigationTitle("Settings")
+        .confirmationDialog("Erase the copy on your server? Apple Health keeps everything, and copying is turned off.", isPresented: $confirmEraseHealth, titleVisibility: .visible) {
+            Button("Erase", role: .destructive) { Task { await model.eraseHealthData() } }
+        }
         .task {
             notif = model.notificationSettings
             reviewTime = TimeOfDay(minutes: notif.endOfDayMinutes).asDate(on: model.today)
@@ -200,6 +206,22 @@ struct SettingsView: View {
         .onChange(of: notif) { _, v in model.updateNotificationSettings(v) }
         .onChange(of: reviewTime) { _, v in notif.endOfDayMinutes = TimeOfDay(date: v).minutes }
         .errorBanner()
+    }
+
+    private var healthSection: some View {
+        Section {
+            Toggle("Copy from Apple Health", isOn: Binding(get: { model.healthSyncEnabled }, set: { on in Task { await model.setHealthSync(on) } }))
+                .disabled(!model.supportsHealthData)
+            if let problem = model.healthSyncProblem { Text(problem).font(.caption).foregroundStyle(Theme.amber) }
+            if let last = model.lastHealthSync { LabeledContent("Last copied") { Text(model.healthSyncing ? "Copying…" : last) } }
+            if model.supportsHealthData {
+                ActionRow(title: "Erase health data from the server", role: .destructive) { confirmEraseHealth = true; return nil }
+            }
+        } header: { Text("Apple Health") } footer: {
+            Text(model.supportsHealthData
+                 ? "Copies sleep, workouts, steps, active energy, exercise minutes, resting heart rate and heart rate variability to your own server when you open the app, starting with the last 90 days. Insights compares them with your schedule and gym log. Tracker never changes Apple Health, and the planning chat doesn't see this data."
+                 : "Needs a newer version of the tracker server.")
+        }
     }
 
     private var widgetStatusText: String {
