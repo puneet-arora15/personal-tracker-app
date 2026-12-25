@@ -43,6 +43,30 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(capabilities.has("plan-apply"))
     }
 
+    func testHealthDataRoundTrip() async throws {
+        let capabilities = try await api.capabilities()
+        XCTAssertTrue(capabilities.has(HealthSync.capability))
+        let today = DateKey.string(from: Date())
+        let wake = DateKey.instant(today, minutes: 6 * 60 + 40)
+        let night = SleepNight.byDay([SleepSegment(start: wake.addingTimeInterval(-7 * 3600), end: wake, stage: .core, source: "watch")])
+        _ = try await HealthSync.run(lastSynced: today, today: today, api: api) { keys in
+            var day = HealthDay(date: today)
+            day.steps = 4321.7
+            day.restingHR = 57.5
+            if let n = night[today] { day.setSleep(n) }
+            return .init(days: keys.dropLast().map { HealthDay(date: $0) } + [day],
+                         workouts: [HealthWorkout(id: "contract", name: "Strength training", start: wake.addingTimeInterval(3600), duration: 3000, avgHR: 118.6)])
+        }
+        let stats = try await api.health(days: 14)
+        XCTAssertEqual(stats.sleep.avgAsleepMin, 420)
+        XCTAssertEqual(stats.sleep.avgWake, "06:40")
+        XCTAssertEqual(stats.heart.restingHR, 57.5)
+        XCTAssertEqual(stats.workouts.recent.first?.avgHR, 119)
+        try await api.deleteHealth()
+        let erased = try await api.health(days: 14)
+        XCTAssertTrue(erased.isEmpty)
+    }
+
     func testEditingADayThroughTheRealServer() async throws {
         func apply(_ op: PlanOp) async throws -> [OpResult] { try await api.planApply(PlanApplyRequest(ops: [op])).results }
         _ = try await apply(PlanOp(.regenerateDay, date: day))

@@ -188,6 +188,18 @@ public struct TrackerAPI: Sendable {
     public func log(weekStart: String) async throws -> [LogEntry] { try await call([LogEntry].self, "GET", "/log", query: ["weekStart": weekStart]) }
     public func stats(days: Int) async throws -> Stats { try await call(Stats.self, "GET", "/stats", query: ["days": String(days)]) }
 
+    // MARK: Apple Health (servers with the `health-data` capability)
+
+    /// Replaces what the server has for these days, so repeating it is safe.
+    func syncHealth(days: [HealthDay], workouts: [HealthWorkout]) async throws {
+        struct Body: Encodable { var days: [HealthDay]; var workouts: [HealthWorkout] }
+        try await send("POST", "/health-data/sync", body: TrackerAPI.object(Body(days: days, workouts: workouts)))
+    }
+
+    public func health(days: Int) async throws -> HealthStats { try await call(HealthStats.self, "GET", "/health-data", query: ["days": String(days)]) }
+
+    public func deleteHealth() async throws { try await send("DELETE", "/health-data") }
+
     // MARK: To-dos
 
     public func todos(status: String = "all") async throws -> [Todo] { try await call([Todo].self, "GET", "/todos", query: ["status": status]) }

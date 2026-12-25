@@ -24,6 +24,9 @@
 	<!-- Importing to-dos from the "To Do" and "Groceries" lists -->
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Tracker moves to-dos from your Reminders lists called "To Do" and "Groceries" into the app, then removes them from Reminders. It doesn't touch your other lists.</string>
+	<!-- Copying Apple Health to the tracker server -->
+	<key>NSHealthShareUsageDescription</key>
+	<string>Tracker copies your sleep, workouts, activity, resting heart rate and heart rate variability to your own tracker server, to compare them with your schedule and gym log.</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

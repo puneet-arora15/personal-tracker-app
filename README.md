@@ -24,6 +24,12 @@ Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` 
 
 > **First build — read this.** This code was written on Linux without Xcode or the iOS SDK. The logic layer (`TrackerCore`) is compiled and tested, and `AppModel` + the services were type-checked against stand-ins for Apple's frameworks, but the **SwiftUI views and the widget have only been syntax-checked**. Expect a few compile errors on the first `xtool dev`. They will be small (a modifier or label); paste them to Claude and they get fixed quickly.
 
+### Apple Health needs `xtool` to sign the app
+
+Health access depends on what signs the app. xtool asks Apple to allow it for your app. Sideloadly normally signs the app again itself, and other projects report that Health access is lost when it does. In that case Settings → Apple Health says "Missing com.apple.developer.healthkit entitlement".
+
+To avoid that, let xtool do the signing, as described for Sideloadly [below](#lock-screen-widget). This has not been confirmed on a phone yet.
+
 ## Server setup
 
 The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`, set by `AppModel.server`. The server makes every schedule change, so it needs `/api/plan/apply`; every server version you can sign in to has it. Settings → Server shows whether planning chat is set up.
