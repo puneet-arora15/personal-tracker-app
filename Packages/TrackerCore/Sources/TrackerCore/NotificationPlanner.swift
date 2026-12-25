@@ -13,7 +13,7 @@ public struct NotificationSettings: Codable, Equatable, Sendable {
 }
 
 public struct PlannedNotification: Hashable, Identifiable, Sendable {
-    public enum Kind: String, Sendable { case blockStart = "block-start", dayReview = "day-review" }
+    public enum Kind: String, Sendable { case blockStart = "block-start", dayReview = "day-review", bedtime }
     public var id: String
     public var kind: Kind
     public var fire: Date
@@ -28,10 +28,12 @@ public struct PlannedNotification: Hashable, Identifiable, Sendable {
     static func blockID(_ day: String, _ block: String) -> String { "blk|\(day)|\(block)" }
     static func reviewID(_ day: String) -> String { "review|\(day)" }
 
+    static func bedtimeID(_ day: String) -> String { "bed|\(day)" }
+
     /// The schedule day in an id made by the planner; nil for any other id.
     static func day(ofID id: String) -> String? {
         let parts = id.split(separator: "|")
-        guard parts.count >= 2, parts[0] == "blk" || parts[0] == "review" else { return nil }
+        guard parts.count >= 2, ["blk", "review", "bed"].contains(parts[0]) else { return nil }
         return String(parts[1])
     }
 }
@@ -50,8 +52,10 @@ public struct NotificationDay: Sendable {
 /// Works out which local notifications to schedule. Local notifications need no push server (or paid
 /// account), but their text is fixed when scheduled, so the app re-plans whenever ticks or the plan change.
 public enum NotificationPlanner {
-    public static func plan(days: [NotificationDay], now: Date, settings: NotificationSettings) -> [PlannedNotification] {
+    /// With `sleep.windDown` on, the bedtime reminder replaces the one for the Sleep block.
+    public static func plan(days: [NotificationDay], now: Date, settings: NotificationSettings, sleep: SleepSettings? = nil) -> [PlannedNotification] {
         guard settings.enabled else { return [] }
+        let windDown = sleep.flatMap { $0.windDown ? $0 : nil }
         var out: [PlannedNotification] = []
 
         for day in days {
@@ -62,6 +66,7 @@ public enum NotificationPlanner {
                 for seg in plan.segments where seg.block.isScheduled || seg.block.isMidnightClose {
                     // Tonight's sleep and the big blocks always notify. (Last night's sleep, at 00:00, never does.)
                     let b = seg.block
+                    if b.isMidnightClose && windDown != nil { continue }
                     let always = b.isMidnightClose || seg.isBig
                     let pending = b.actionableItems.filter { day.checks[$0.id]?.done != true }
                     let hasWork = !pending.isEmpty || b.isGym
@@ -76,6 +81,10 @@ public enum NotificationPlanner {
                 }
             }
 
+            if let windDown, let reminder = bedtimeReminder(for: plan, days: days, settings: windDown), reminder.fire > now {
+                out.append(reminder)
+            }
+
             if settings.endOfDay,
                case let fire = DateKey.instant(plan.date, minutes: settings.endOfDayMinutes, calendar: plan.calendar), fire > now {
                 let p = dayProgress(blocks: plan.blocks, plans: day.plans, checks: day.checks, gym: day.gym)
@@ -87,6 +96,17 @@ public enum NotificationPlanner {
             }
         }
         return Array(out.sorted { $0.fire < $1.fire }.prefix(settings.maxPending))
+    }
+
+    private static func bedtimeReminder(for plan: DayPlan, days: [NotificationDay], settings: SleepSettings) -> PlannedNotification? {
+        let tomorrow = DateKey.adding(days: 1, to: plan.date, calendar: plan.calendar)
+        let wake = days.first { $0.plan.date == tomorrow }.flatMap { SleepPlan.wake($0.plan, settings: settings) }
+        guard let bed = SleepPlan.bedtime(plan, wake: wake, settings: settings) else { return nil }
+        func clock(_ d: Date) -> String { TimeOfDay(date: d, calendar: plan.calendar).display }
+        return PlannedNotification(
+            id: PlannedNotification.bedtimeID(plan.date), kind: .bedtime, fire: bed.addingTimeInterval(-Double(settings.windDownLead) * 60),
+            title: "🌙 Bed by \(clock(bed))", body: wake.map { "Time to wind down. Up at \(clock($0)) tomorrow." } ?? "Time to wind down.",
+            date: plan.date, dow: DateKey.dow(plan.date, calendar: plan.calendar), blockID: nil, pendingItems: [])
     }
 
     static func body(for b: Block, pending: [Item]) -> String {

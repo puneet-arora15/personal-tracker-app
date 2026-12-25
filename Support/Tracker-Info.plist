@@ -16,6 +16,9 @@
 	<array>
 		<string>app.tracker.refresh</string>
 	</array>
+	<!-- Wake-up alarm (AlarmKit, iOS 26) -->
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Tracker sets a wake-up alarm for the first block of your day, and moves it when your plan changes.</string>
 	<!-- Dictating to the Plan chat -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Tracker listens while you dictate a message to the Plan chat.</string>

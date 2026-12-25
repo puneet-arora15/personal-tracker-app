@@ -12,6 +12,7 @@ Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo 
 - A day's blocks end at `endTime`, else the end parsed from `label`, else the next block's start (capped). Gaps are legal. Deleting leaves free time. See `ScheduleMath`. The closing Sleep block starts at `24:00` and is not flagged `isBookend` — use `isScheduled` / `isMidnightClose`.
 - The server makes every schedule change (`POST /api/plan/apply`); the rules and their test cases live in `personal-tracker` (`server/lib/schedule-editor.js`, `server/fixtures/schedule-editor-vectors.json`). Never resend an apply that got no answer: it may have been saved.
 - Times are wall-clock via `DateKey.instant` (never add minutes to midnight: DST).
+- The wake-up alarm (`WakeAlarmService`, AlarmKit) has no snooze on purpose: a snooze is a countdown Live Activity and needs widget code. `WakeAlarmPlanner` keeps existing alarms when a day could not be loaded; never cancel before adding.
 - Reps are whole 0–99, weight ≤ 99.99 (`InputRules`); the server rejects more.
 - Sign-in: `SignIn.swift` calls Firebase's REST API (no SDK), then `POST /api/session` swaps the ID token for this phone's own `trk_` key. A 401 signs the app out. There is no pasted-key option, and the server address is fixed in `AppModel.server`. Never store the phone key outside the Keychain.
 

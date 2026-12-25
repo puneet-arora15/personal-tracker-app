@@ -14,6 +14,7 @@ struct MoreView: View {
                 Section {
                     NavigationLink { LogView() } label: { IconLabel(title: "Activity log", icon: "list.bullet", color: Theme.blue) }
                     NavigationLink { SettingsView() } label: { IconLabel(title: "Settings", icon: "gearshape.fill", color: Theme.accent) }
+                    NavigationLink { SleepView() } label: { IconLabel(title: "Bedtime and alarm", icon: "bed.double.fill", color: Theme.blue) }
                     NavigationLink { DevicesView() } label: { IconLabel(title: "Devices", icon: "iphone", color: Theme.purple) }
                 }
                 .listRowBackground(Theme.card)
