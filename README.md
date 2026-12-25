@@ -24,12 +24,11 @@ Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` 
 
 > **First build — read this.** This code was written on Linux without Xcode or the iOS SDK. The logic layer (`TrackerCore`) is compiled and tested, and `AppModel` + the services were type-checked against stand-ins for Apple's frameworks, but the **SwiftUI views and the widget have only been syntax-checked**. Expect a few compile errors on the first `xtool dev`. They will be small (a modifier or label); paste them to Claude and they get fixed quickly.
 
-### Apple Health needs `xtool` to do the install
+### Apple Health needs `xtool` to sign the app
 
-Health access depends on what signs the app. xtool asks Apple to allow it for your app. Sideloadly signs the app again itself, and other projects report that Health access is lost when it does. In that case Settings → Apple Health says "Missing com.apple.developer.healthkit entitlement". To install an `.ipa` you have already built: `xtool install <path to Tracker.ipa>`.
+Health access depends on what signs the app. xtool asks Apple to allow it for your app. Sideloadly normally signs the app again itself, and other projects report that Health access is lost when it does. In that case Settings → Apple Health says "Missing com.apple.developer.healthkit entitlement".
 
-- On Windows, run it in WSL; [xtool's guide](https://xtool.sh/documentation/xtooldocs/installation-linux) covers connecting the phone.
-- xtool gives the app its own id, so it appears next to a copy installed with Sideloadly. Sign in to the new one, then delete the old one.
+To install with Sideloadly but keep xtool's signature (not tried on a phone yet): log in to `xtool` with the Apple ID you use in Sideloadly, run `xtool dev build --sign --ipa`, then install `xtool/Tracker.ipa` with Sideloadly's Signing Mode set to **Normal Install**. xtool gives the app its own id, so it can appear next to an older copy.
 
 ## Server setup
 
