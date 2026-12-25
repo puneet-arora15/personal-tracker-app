@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<!-- Shares the schedule between the app and its Lock Screen widget. It must be "group." plus the bundleID in
-	     xtool.yml: xtool adds the same prefix to both, and WidgetStore.groupID works the name out from there. -->
+	     xtool.yml: xtool adds the same prefix to both, and WidgetStore works the name out from there. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.puneet.tracker</string>

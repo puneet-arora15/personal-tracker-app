@@ -87,8 +87,17 @@ public struct WidgetStore: Sendable {
     private let folder: URL
     public init(folder: URL) { self.folder = folder }
 
-    /// The App Group's name on the phone. xtool puts the same signing prefix on the group as on the app's bundle id
-    /// ("XTL-….com.puneet.tracker"), so the name in Support/*.entitlements is not the one to ask for.
+    /// The App Groups that a signing profile (embedded.mobileprovision) grants: a property list inside a signed wrapper.
+    public static func groups(inProfile data: Data) -> [String] {
+        guard let start = data.range(of: Data("<?xml".utf8))?.lowerBound,
+              let end = data.range(of: Data("</plist>".utf8), in: start..<data.endIndex)?.upperBound,
+              let plist = try? PropertyListSerialization.propertyList(from: data.subdata(in: start..<end), format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any] else { return [] }
+        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
+    }
+
+    /// The App Group's name if the profile doesn't say. xtool puts the same signing prefix on the group as on the app's
+    /// bundle id ("XTL-….com.puneet.tracker"), so the name in Support/*.entitlements is not the one to ask for.
     public static func groupID(bundleID: String) -> String {
         "group." + (bundleID.hasSuffix(widgetProduct) ? String(bundleID.dropLast(widgetProduct.count)) : bundleID)
     }
@@ -96,9 +105,23 @@ public struct WidgetStore: Sendable {
     #if canImport(Darwin)
     /// nil when the app was signed without the App Group.
     public static var shared: WidgetStore? {
-        guard let id = Bundle.main.bundleIdentifier,
-              let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID(bundleID: id)) else { return nil }
-        return WidgetStore(folder: folder)
+        for id in profileGroups + [groupID(bundleID: Bundle.main.bundleIdentifier ?? "")] {
+            if let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) { return WidgetStore(folder: folder) }
+        }
+        return nil
+    }
+
+    private static var profileGroups: [String] {
+        let url = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+        return (try? Data(contentsOf: url)).map(groups(inProfile:)) ?? []
+    }
+
+    /// What this app was signed with, for the diagnose report.
+    public static var sharingReport: String {
+        let groups = profileGroups
+        return "App Groups in the signing profile: \(groups.isEmpty ? "NONE" : groups.joined(separator: ", "))\n"
+            + "   expected: \(groupID(bundleID: Bundle.main.bundleIdentifier ?? "?"))\n"
+            + "   shared folder opens: \(shared != nil)   widget has drawn: \(shared?.hasDrawn ?? false)"
     }
     #endif
 

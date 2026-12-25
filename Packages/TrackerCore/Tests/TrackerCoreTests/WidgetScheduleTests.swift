@@ -91,6 +91,19 @@ final class WidgetScheduleTests: XCTestCase {
         XCTAssertEqual(WidgetStore.groupID(bundleID: "XTL-1A2B3C4D.com.puneet.tracker.TrackerWidget"), "group.XTL-1A2B3C4D.com.puneet.tracker")
     }
 
+    func testReadsTheGroupFromTheSigningProfile() {
+        func profile(_ entitlements: String) -> Data {
+            Data([0x30, 0x82, 0xFF, 0x00]) + Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict><key>Name</key><string>XTL profile</string><key>Entitlements</key><dict>\(entitlements)</dict></dict></plist>
+            """.utf8) + Data([0xA0, 0x82, 0xFE])
+        }
+        let group = "<key>com.apple.security.application-groups</key><array><string>group.XTL-9.com.puneet.tracker</string></array>"
+        XCTAssertEqual(WidgetStore.groups(inProfile: profile(group)), ["group.XTL-9.com.puneet.tracker"])
+        XCTAssertEqual(WidgetStore.groups(inProfile: profile("<key>get-task-allow</key><true/>")), [])
+        XCTAssertEqual(WidgetStore.groups(inProfile: Data([1, 2, 3])), [])
+    }
+
     func testStoreReportsOnlyRealChangesAndForgetsOnSignOut() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
