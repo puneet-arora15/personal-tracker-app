@@ -54,7 +54,7 @@ final class PlanOpTests: XCTestCase {
     func testChatRequestSaysWhichOpsTheAppCanRead() throws {
         let data = try JSONEncoder().encode(PlanChatRequest(message: "x", date: "d", today: "d", timezone: "UTC"))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops", "week-ops", "todo-sections"])
+        XCTAssertEqual(obj["supports"] as? [String], ["gym-ops", "week-ops", "todo-sections", "sleep-ops"])
     }
 
     func testMissingOpsAndReplyDecodeAsEmpty() throws {
@@ -98,5 +98,19 @@ final class PlanOpTests: XCTestCase {
         XCTAssertEqual(PlanOp(.deleteBlock, date: "d", blockId: gym.serverID).describe(blocks: blocks), "Remove \(gym.title)")
         let todos = [Todo(id: 3, title: "Call plumber")]
         XCTAssertEqual(PlanOp(.completeTodo, todoId: 3).describe(todos: todos), "Complete “Call plumber”")
+    }
+
+    func testSleepOpsKeepTheirBlocksOnTheWayBackToTheServer() throws {
+        let json = #"{"op":"set_weekly_sleep","days":["mon"],"wakeTime":"07:00","bedtime":"23:00","blocks":[{"blockKey":"gym","time":"07:20","endTime":"08:05"}],"summary":"Every Monday: wake up at 7:00 AM"}"#
+        let op = try decode(PlanOp.self, json)
+        XCTAssertTrue(op.touchesWeek)
+        XCTAssertFalse(op.touchesTodos)
+        let sent = try decode(PlanOp.self, String(decoding: JSONEncoder().encode(op), as: UTF8.self))
+        XCTAssertEqual(sent.blocks, [PlanOp.BlockTime(blockKey: "gym", time: "07:20", endTime: "08:05")])
+        XCTAssertEqual([sent.wakeTime, sent.bedtime], ["07:00", "23:00"])
+
+        let day = PlanOp(.setSleep, date: "2026-12-26", wakeTime: "07:00", bedtime: "23:00")
+        XCTAssertTrue(day.touchesSchedule)
+        XCTAssertEqual(day.describe(), "Sleep: wake up at 7:00 AM, in bed by 11:00 PM")
     }
 }

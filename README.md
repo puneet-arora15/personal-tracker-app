@@ -56,6 +56,8 @@ Shows what's on now, when it ends, and what's next. To add it: touch and hold th
 - **Wake-up alarm** (iOS 26, off until you turn it on): rings for the first block of each day, through silent mode and Focus, and moves when the plan changes. There is no snooze, and no alarm on a day when nothing starts before noon. Turn off the alarm in Apple's Sleep Schedule so you don't get two.
 - **Wind-down reminder**: a notification before bedtime, 30 minutes unless you change it. Bedtime is the one in the schedule, or earlier when the next day starts too soon for your sleep goal.
 
+To change either time, ask in the **Plan** tab, for example "bed by 11 and up at 6 tomorrow" or "from Monday". Claude proposes the new times and moves the rest of the day to fit; after you tap **Apply**, the alarm, reminder and Lock Screen widget follow. The schedule doesn't mark which blocks are fixed, so check what it wants to move.
+
 The app sets alarms for today and the next seven days each time it refreshes. Days it hasn't loaded yet get your usual time. If the app isn't opened for a week, which includes a free Apple ID install that has expired, the alarms run out.
 
 The alarm needs no special entitlement, only your permission, so Sideloadly's normal mode should be enough. **Test the alarm** on that screen checks it. This has not been confirmed on a phone yet.
