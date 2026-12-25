@@ -198,7 +198,7 @@ final class AppModel {
     }
 
     /// First time the app is connected and running, ask iOS for notification permission. (Until now it only
-    /// asked when you tapped a button in Settings, so notifications were silently off.) iOS shows its
+    /// asked when you tapped a button in the More tab, so notifications were silently off.) iOS shows its
     /// prompt once; after that this does nothing.
     private func askForNotificationsOnce() async {
         guard notificationSettings.enabled, await NotificationService.shared.authorizationStatus() == .notDetermined else { return }

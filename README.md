@@ -10,7 +10,7 @@ Built with [xtool](https://xtool.sh), so you build, sign and install from Linux.
 | **Plan** | Chat with Claude about the day: *"move the gym to 6pm tomorrow"*, *"free up 2–4"*, *"make today lighter"*. It proposes a list of changes; you tap **Apply**. The microphone button dictates a message, for example a list of to-dos. Say *"remember that…"* to save a planning rule, or edit them in **More → My rules**. The camera button sends a photo of a schedule you wrote on paper: Claude lists what it read and proposes the changes. The photo goes to Claude (Anthropic) through your server, which doesn't keep it |
 | **Tasks** | Overdue / today / upcoming / someday, due dates, priority |
 | **Insights** | Workouts, streak, PRs, volume, consistency, hydration, weight |
-| **More** | Activity log (copy for the weekly review) and Settings |
+| **More** | Activity log (copy for the weekly review), planning rules, bedtime and alarm, and a screen each for notifications, the Lock Screen widget, the rest timer, Apple Health, Siri to-dos, devices and About |
 
 ## Install on your iPhone (from Linux)
 
@@ -26,24 +26,24 @@ Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` 
 
 ### Apple Health and signing
 
-Health access depends on what signs the app. It works with a free Apple ID, last confirmed in December 2026 on a phone where the app is installed with Sideloadly. If a signing tool drops it, Settings → Apple Health says "Missing com.apple.developer.healthkit entitlement". Then let xtool do the signing, as described for Sideloadly [below](#lock-screen-widget).
+Health access depends on what signs the app. It works with a free Apple ID, last confirmed in December 2026 on a phone where the app is installed with Sideloadly. If a signing tool drops it, **More → Apple Health** says "Missing com.apple.developer.healthkit entitlement". Then let xtool do the signing, as described for Sideloadly [below](#lock-screen-widget).
 
 ## Server setup
 
-The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`, set by `AppModel.server`. The server makes every schedule change, so it needs `/api/plan/apply`; every server version you can sign in to has it. Settings → Server shows whether planning chat is set up.
+The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`, set by `AppModel.server`. The server makes every schedule change, so it needs `/api/plan/apply`; every server version you can sign in to has it. **More → About** shows whether planning chat is set up.
 
 ## Lock Screen widget
 
 Shows what's on now, when it ends, and what's next. To add it: touch and hold the Lock Screen → **Customise** → the area under the clock → **Tracker**. The wide one shows now and next; the one beside the date shows one line.
 
 - It moves from block to block by itself, with the app closed, for today and the next two days. Changes made elsewhere show after the app next opens or refreshes in the background. When those days run out without either, it says "Open the app to update".
-- Once it has drawn your schedule, it **replaces the block reminders**. Bedtime and the evening check-in still notify. Turn that off, or see whether the widget is working, in **More → Settings → Lock Screen widget**.
-- It gets the schedule through an App Group, which needs **xtool 1.25.0 or newer** (`xtool --version`) with a free Apple ID. Older versions leave the group out without an error, and Settings then says "Can't share the schedule". **Diagnose Live Activity**, in the same settings, shows which group the app was signed with. The first `xtool dev` with it can fail while registering the group, because released xtool versions (up to 1.26.0) register it for the app and the widget at the same time ([fixed after that](https://github.com/xtool-org/xtool/pull/551)). Run it again without changing the group name.
-- **Sideloadly** is reported to leave App Groups out with a free Apple ID. The app then tries to share the schedule through the Keychain, if the signing allows it. If Settings still says "Can't share the schedule", let xtool do the signing: install with `xtool dev`, or run `xtool dev build --sign --ipa` and install `xtool/Tracker.ipa` in Sideloadly with Signing Mode set to Normal Install.
+- Once it has drawn your schedule, it **replaces the block reminders**. Bedtime and the evening check-in still notify. Turn that off, or see whether the widget is working, in **More → Lock Screen widget**.
+- It gets the schedule through an App Group, which needs **xtool 1.25.0 or newer** (`xtool --version`) with a free Apple ID. Older versions leave the group out without an error, and that screen then says "Can't share the schedule". **Diagnose Live Activity**, in **More → Rest timer**, shows which group the app was signed with. The first `xtool dev` with it can fail while registering the group, because released xtool versions (up to 1.26.0) register it for the app and the widget at the same time ([fixed after that](https://github.com/xtool-org/xtool/pull/551)). Run it again without changing the group name.
+- **Sideloadly** is reported to leave App Groups out with a free Apple ID. The app then tries to share the schedule through the Keychain, if the signing allows it. If the screen still says "Can't share the schedule", let xtool do the signing: install with `xtool dev`, or run `xtool dev build --sign --ipa` and install `xtool/Tracker.ipa` in Sideloadly with Signing Mode set to Normal Install.
 
 ## Dynamic Island and notifications — what to expect
 
-- **Notifications** are scheduled on the phone from your schedule: a heads-up before each block (lead time is configurable) listing what's left to tick, plus bedtime and an evening check-in. Blocks of two hours or more (work) and sleep always notify; shorter ones only when there is something to tick, unless you include them in Settings. The Lock Screen widget replaces the block ones once it works. They need no push server. Buttons: **Mark done** (ticks what's still open, shown when there is something to tick) and **Snooze 10 min**. They re-plan whenever you open the app or tick something, and in the background when iOS wakes the app (no sooner than hourly; iOS decides, and may not at all, for example after you swipe the app away or with Background App Refresh off). Settings shows the last background run. While the server can't be reached, reminders already planned stay.
+- **Notifications** are scheduled on the phone from your schedule: a heads-up before each block (lead time is configurable) listing what's left to tick, plus bedtime and an evening check-in. Blocks of two hours or more (work) and sleep always notify; shorter ones only when there is something to tick, unless you include them in **More → Notifications**. The Lock Screen widget replaces the block ones once it works. They need no push server. Buttons: **Mark done** (ticks what's still open, shown when there is something to tick) and **Snooze 10 min**. They re-plan whenever you open the app or tick something, and in the background when iOS wakes the app (no sooner than hourly; iOS decides, and may not at all, for example after you swipe the app away or with Background App Refresh off). **More → Notifications** shows the last background run. While the server can't be reached, reminders already planned stay.
 - **Live Activity** is only the gym **rest timer**: it appears when you confirm a set and counts down to the next one.
 - iOS only lets an app end a Live Activity while the app is running. If the phone is locked when a rest ends, the activity changes to "Rest over" and goes away the next time you open the app (or swipe it off).
 
@@ -63,7 +63,7 @@ The alarm needs no special entitlement, only your permission, so Sideloadly's no
 ## Adding to-dos with Siri
 
 1. In Apple's Reminders app, make a list called **To Do** and, if you like, one called **Groceries**. Other spellings work too, such as "Todo" and "Grocery list".
-2. In this app, turn on **More → Settings → Import from Reminders** and allow access.
+2. In this app, turn on **More → Siri to-dos → Import from Reminders** and allow access.
 3. Say *"Hey Siri, add call mum to my To Do list"* or *"add milk to my Groceries list"*. It becomes a to-do the next time you open the app, with its date, time, notes and priority.
 
 Groceries go in a **Groceries** section on the Tasks tab, which the app makes when needed.
