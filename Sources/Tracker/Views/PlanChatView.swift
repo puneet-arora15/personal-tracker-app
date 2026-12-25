@@ -2,18 +2,6 @@ import PhotosUI
 import SwiftUI
 import TrackerCore
 
-struct ChatMessage: Identifiable, Equatable {
-    enum Role { case user, assistant, notice }
-    enum Outcome: Equatable { case pending, applied([OpResult]), dismissed }
-    let id = UUID()
-    var role: Role
-    var text: String
-    var photo: UIImage?
-    var ops: [PlanOp] = []
-    var proposalId: String?
-    var outcome: Outcome = .pending
-}
-
 /// Talk to Claude about the plan: "move the gym to 6pm tomorrow", "free up the afternoon".
 /// Claude replies with a list of changes; nothing happens until you tap Apply.
 struct PlanChatView: View {
@@ -21,9 +9,11 @@ struct PlanChatView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @State private var messages: [ChatMessage] = []
+    /// Photos sent since the app was opened. They are not saved.
+    @State private var photos: [UUID: AttachedPhoto] = [:]
+    @State private var confirmClear = false
+    @State private var shown = false
     @State private var input = ""
-    @State private var sending = false
     @State private var planDate = ""
     @State private var dictation = DictationService()
     @State private var photo: AttachedPhoto?
@@ -31,6 +21,9 @@ struct PlanChatView: View {
     @State private var choosingPhoto = false
     @State private var pickedItem: PhotosPickerItem?
     @FocusState private var focused: Bool
+
+    private var messages: [PlanChatMessage] { model.chat.messages }
+    private var sending: Bool { model.chat.waiting != nil }
 
     private let suggestions = [
         "Move the gym to 6pm tomorrow",
@@ -52,7 +45,15 @@ struct PlanChatView: View {
                     ScrollView {
                         LazyVStack(spacing: 12) {
                             if messages.isEmpty { emptyState }
-                            ForEach(messages) { m in MessageView(message: m, apply: { Task { await applyOps(m) } }, dismiss: { dismiss(m) }).id(m.id) }
+                            ForEach(Array(messages.enumerated()), id: \.element.id) { index, m in
+                                VStack(spacing: 12) {
+                                    if model.chat.startsDay(at: index) { dayHeader(m.sentAt) }
+                                    MessageView(message: m, photo: photos[m.id]?.image, retry: retryAction(m),
+                                                apply: { Task { await model.applyProposal(m.id) } },
+                                                dismiss: { model.editChat { $0.dismiss(m.id) } })
+                                }
+                                .id(m.id)
+                            }
                             if sending { HStack { ProgressView(); Text("Thinking…").font(.subheadline).foregroundStyle(Theme.dim); Spacer() }.padding(.horizontal) }
                         }
                         .padding(16)
@@ -60,8 +61,13 @@ struct PlanChatView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .contentShape(Rectangle())
                     .onTapGesture { focused = false }
-                    .onChange(of: messages.count) { _, _ in
-                        if let last = messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                    .onChange(of: messages.last?.id) { _, last in
+                        if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
+                    }
+                    .onAppear {
+                        guard !shown else { return }   // coming back from another tab keeps your place
+                        shown = true
+                        if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
                 composer
@@ -78,8 +84,15 @@ struct PlanChatView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if !messages.isEmpty { Button { messages = [] } label: { Image(systemName: "trash") } }
+                    if !messages.isEmpty {
+                        Button { confirmClear = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear chat")
+                    }
                 }
+            }
+            .confirmationDialog("Delete this chat?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Delete chat", role: .destructive) { model.editChat { $0 = PlanChatHistory() }; photos = [:] }
+            } message: {
+                Text("Changes you already applied stay.")
             }
             .errorBanner()
             .onAppear { if planDate.isEmpty { planDate = defaultDate } }
@@ -102,6 +115,12 @@ struct PlanChatView: View {
     }
 
     // MARK: pieces
+
+    private func dayHeader(_ date: Date) -> some View {
+        let key = DateKey.string(from: date)
+        let text = key == model.today ? "Today" : date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        return Text(text).font(.caption.weight(.semibold)).foregroundStyle(Theme.dim).padding(.top, 8)
+    }
 
     private var defaultDate: String {
         let hour = Calendar.current.component(.hour, from: Date())
@@ -236,7 +255,7 @@ struct PlanChatView: View {
 
     private func attach(_ item: PhotosPickerItem) async {
         guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-            messages.append(ChatMessage(role: .notice, text: "Couldn't open that photo."))
+            note("Couldn't open that photo.")
             return
         }
         await attach(image)
@@ -245,7 +264,7 @@ struct PlanChatView: View {
     private func attach(_ image: UIImage) async {
         let data = await Task.detached { image.planPhoto() }.value
         guard let data, let small = UIImage(data: data) else {
-            messages.append(ChatMessage(role: .notice, text: "Couldn't use that photo."))
+            note("Couldn't use that photo.")
             return
         }
         photo = AttachedPhoto(data: data, image: small)
@@ -257,7 +276,7 @@ struct PlanChatView: View {
             focused = false
             Task {
                 await dictation.start(after: input, onText: { input = $0 },
-                                      onProblem: { messages.append(ChatMessage(role: .notice, text: $0)) })
+                                      onProblem: { note($0) })
             }
         }
     }
@@ -280,48 +299,52 @@ struct PlanChatView: View {
     }
 
     private func send(_ text: String, photo sent: AttachedPhoto? = nil) async {
-        let history = messages.filter { $0.role != .notice }.suffix(8).map { PlanChatTurn(role: $0.role == .user ? "user" : "assistant", text: $0.text) }
-        messages.append(ChatMessage(role: .user, text: text, photo: sent?.image))
-        sending = true
-        defer { sending = false }
-        do {
-            let r = try await model.askPlanner(text, photo: sent?.data, date: planDate.isEmpty ? model.today : planDate, history: history)
-            messages.append(ChatMessage(role: .assistant, text: r.reply, ops: r.ops, proposalId: r.proposalId))
-        } catch {
-            messages.append(ChatMessage(role: .notice, text: error.localizedDescription))
-            if photo == nil { photo = sent }   // back in the box, ready to send again
+        let date = planDate.isEmpty ? model.today : planDate
+        let m = model.editChat { $0.send(text, date: date, hasPhoto: sent != nil) }
+        photos[m.id] = sent
+        await model.ask(m, photo: sent?.data)
+    }
+
+    /// Nil when the message can't be sent again as it was: its photo is only kept while the app stays open.
+    private func retryAction(_ m: PlanChatMessage) -> (() -> Void)? {
+        guard m.failure != nil, !m.hadPhoto || photos[m.id] != nil else { return nil }
+        return {
+            guard !sending, let again = model.editChat({ $0.retry(m.id, today: model.today) }) else { return }
+            Task { await model.ask(again, photo: photos[m.id]?.data) }
         }
     }
 
-    private func applyOps(_ m: ChatMessage) async {
-        guard let i = messages.firstIndex(where: { $0.id == m.id }) else { return }
-        let results = await model.apply(m.ops, proposalId: m.proposalId)
-        messages[i].outcome = .applied(results)
-    }
-
-    private func dismiss(_ m: ChatMessage) {
-        if let i = messages.firstIndex(where: { $0.id == m.id }) { messages[i].outcome = .dismissed }
-    }
+    private func note(_ text: String) { model.editChat { $0.note(text) } }
 }
 
 struct MessageView: View {
     @Environment(AppModel.self) private var model
-    let message: ChatMessage
+    let message: PlanChatMessage
+    let photo: UIImage?
+    let retry: (() -> Void)?
     let apply: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
+        content.contextMenu { copyButton }
+    }
+
+    @ViewBuilder private var content: some View {
         switch message.role {
         case .user:
             HStack { Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: 6) {
-                    if let photo = message.photo {
+                    if let photo {
                         Image(uiImage: photo).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 260)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .accessibilityLabel("Your photo")
                     }
                     Text(message.text).padding(.horizontal, 14).padding(.vertical, 10)
                         .foregroundStyle(.black).background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    if message.hadPhoto && photo == nil {
+                        Label("Sent with a photo, which isn't kept", systemImage: "camera").font(.caption).foregroundStyle(Theme.dim)
+                    }
+                    if let failure = message.failure { failed(failure) }
                 }
             }
         case .notice:
@@ -329,6 +352,24 @@ struct MessageView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .assistant:
             HStack { assistantCard; Spacer(minLength: 24) }
+        }
+    }
+
+    private var copyButton: some View {
+        Button { UIPasteboard.general.string = message.text; Haptics.tick() } label: { Label("Copy", systemImage: "doc.on.doc") }
+    }
+
+    private func failed(_ reason: String) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Label(reason, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Theme.amber)
+            if message.hadPhoto && retry == nil {
+                Text("To try again, add the photo and send it again.").font(.footnote).foregroundStyle(Theme.dim)
+            }
+            HStack(spacing: 20) {
+                copyButton
+                if let retry { Button(action: retry) { Label("Retry", systemImage: "arrow.clockwise") } }
+            }
+            .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
         }
     }
 
@@ -368,6 +409,14 @@ struct MessageView: View {
                 let failed = results.filter { !$0.ok }.count
                 Label(failed == 0 ? "Applied" : "\(results.count - failed) applied, \(failed) failed", systemImage: failed == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(failed == 0 ? Theme.green : Theme.amber)
+            case .applying:
+                HStack(spacing: 8) { ProgressView(); Text("Applying…").font(.subheadline).foregroundStyle(Theme.dim) }
+            case .expired:
+                Label("Not applied. The app was closed since, so ask again if you still want this.", systemImage: "clock.arrow.circlepath")
+                    .font(.subheadline).foregroundStyle(Theme.dim)
+            case .unknown:
+                Label("The app closed while applying this. Check your plan to see whether it was saved.", systemImage: "questionmark.circle")
+                    .font(.subheadline).foregroundStyle(Theme.amber)
             case .dismissed:
                 Label("Dismissed", systemImage: "xmark.circle").font(.subheadline).foregroundStyle(Theme.dim)
             }

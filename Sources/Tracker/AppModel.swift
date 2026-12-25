@@ -55,6 +55,8 @@ final class AppModel {
     var todos: [Todo] = []
     var todoSections: [TodoSection] = []
     var planRules: [PlanRule] = []
+    /// The Plan chat, kept on this phone only. Change it with `editChat`, which also saves it.
+    private(set) var chat = PlanChatHistory()
     var weightHistory: [WeightPoint] = []
     var badminton: [String: Set<Int>] = [:]       // week start → days with badminton
     var loading: Set<String> = []
@@ -89,6 +91,8 @@ final class AppModel {
     @ObservationIgnored private var lastToday = DateKey.string(from: Date())
     /// Goes up whenever `days` changes, so a background refresh can tell that what it was loading is out of date.
     @ObservationIgnored private var changes = 0
+    /// Goes up when the app leaves the screen, so a chat answer lost that way can be fetched again.
+    @ObservationIgnored private var timesLeft = 0
 
     func start() async {
         started = true
@@ -97,6 +101,7 @@ final class AppModel {
         NotificationService.shared.setUp()
         await syncLiveActivity()   // clears one left over from an earlier run
         rebuildAPI()
+        Task { await resumeChat() }
         await refreshAll()
         startTicker()
     }
@@ -160,6 +165,7 @@ final class AppModel {
         SecretStore.deletePhoneKey()
         phoneKey = ""
         signInNotice = notice
+        editChat { $0 = PlanChatHistory() }
         refreshTask = nil   // signing in again must start its own refresh
         api = nil
         capabilities = nil
@@ -612,11 +618,65 @@ final class AppModel {
 
     // MARK: planning
 
-    func askPlanner(_ text: String, photo: Data? = nil, date: String, history: [PlanChatTurn]) async throws -> PlanChatResponse {
-        guard let api else { throw APIError.unreachable }
-        var req = PlanChatRequest(message: text, date: date, today: today, timezone: TimeZone.current.identifier, history: history)
+    private static let chatFile = URL.applicationSupportDirectory.appending(path: "plan-chat.json")
+
+    @discardableResult
+    func editChat<T>(_ change: (inout PlanChatHistory) -> T) -> T {
+        let result = change(&chat)
+        do { try chat.save(to: Self.chatFile) } catch { show("This phone could not save the chat.") }
+        return result
+    }
+
+    func didLeaveScreen() { timesLeft += 1 }
+
+    /// Sends a chat message and adds the answer, or why there is none, to the chat.
+    func ask(_ message: PlanChatMessage, photo: Data? = nil) async {
+        var req = PlanChatRequest(message: message.text, date: message.date ?? today, today: today, timezone: TimeZone.current.identifier,
+                                  history: chat.context(for: message.id))
         req.photo = photo
-        return try await api.planChat(req)
+        req.requestId = message.id
+        await receiveAnswer(to: message.id) { try await $0.planChat(req, returned: $1) }
+    }
+
+    /// Picks up the answer to a message that was still waiting when the app closed.
+    private func resumeChat() async {
+        guard let id = chat.waiting?.id else { return }
+        await receiveAnswer(to: id) { api, returned in
+            do { return try await api.planChatAnswer(id, returned: returned) } catch APIError.server(_, status: 404) {
+                throw APIError.server("The app closed before the answer came", status: 404)
+            }
+        }
+    }
+
+    private func receiveAnswer(to id: UUID, _ request: (TrackerAPI, () async -> Bool) async throws -> PlanChatResponse) async {
+        // Short answers then arrive even if you leave the app, and the phone doesn't lock itself during long ones.
+        let time = BackgroundTime("Plan chat")
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = false
+            time.end()
+        }
+        var seen = timesLeft
+        do {
+            guard let api else { throw APIError.unreachable }
+            let response = try await request(api) {
+                while UIApplication.shared.applicationState == .background { try? await Task.sleep(nanoseconds: 500_000_000) }
+                defer { seen = timesLeft }
+                return timesLeft != seen
+            }
+            editChat { $0.answer(id, with: response) }
+        } catch {
+            editChat { $0.fail(id, error.localizedDescription) }
+        }
+    }
+
+    /// Applies a proposal from the chat. Saved as started first, so that it can't be applied again if the app closes midway.
+    func applyProposal(_ id: UUID) async {
+        guard let m = editChat({ $0.beginApplying(id) }) else { return }
+        let time = BackgroundTime("Apply changes")
+        let results = await apply(m.ops, proposalId: m.proposalId)
+        time.end()
+        editChat { $0.finishApplying(id, results) }
     }
 
     /// Applies a proposal (or a manual edit) and reloads every day it touched.
@@ -746,6 +806,7 @@ final class AppModel {
         }
         SecretStore.deleteOldSharedKey()
         phoneKey = SecretStore.readPhoneKey() ?? ""
+        chat = PlanChatHistory.load(from: Self.chatFile)
     }
 
     func persistSettings() {

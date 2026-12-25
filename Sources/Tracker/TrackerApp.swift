@@ -15,7 +15,10 @@ struct TrackerApp: App {
                 .task { await model.start() }
                 .onChange(of: phase) { _, new in
                     if new == .active { Task { await model.didBecomeActive() } }
-                    if new == .background { BackgroundRefreshService.schedule() }
+                    if new == .background {
+                        model.didLeaveScreen()
+                        BackgroundRefreshService.schedule()
+                    }
                 }
         }
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
