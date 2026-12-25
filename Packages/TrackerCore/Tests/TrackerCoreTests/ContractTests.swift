@@ -267,6 +267,11 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(SleepPlan.wake(plan, settings: SleepSettings()), at(date, "05:30"))
         XCTAssertEqual(SleepPlan.bedtime(plan, wake: nil, settings: SleepSettings()), at(date, "22:30"))
 
+        let late = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.setSleep, date: date, bedtime: "01:00")]))
+        XCTAssertEqual(late.failures, [])
+        let latePlan = DayPlan(date: date, blocks: try await api.schedule(date: date), calendar: london)
+        XCTAssertEqual(SleepPlan.bedtime(latePlan, wake: at("2027-06-08", "06:30"), settings: SleepSettings()), at("2027-06-08", "01:00"))
+
         let refused = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.setSleep, date: date, wakeTime: "09:00")]))
         XCTAssertTrue(try XCTUnwrap(refused.failures.first?.error).contains("must start at the wake-up time"))
     }

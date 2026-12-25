@@ -26,8 +26,9 @@ public enum SleepPlan {
     public static func bedtime(_ plan: DayPlan, wake: Date?, settings: SleepSettings) -> Date? {
         guard let sleep = plan.blocks.last(where: \.isMidnightClose) else { return nil }
         // The block itself starts at 24:00; the real bedtime ("11:30 PM–6:30 AM") is only in its label.
-        let label = TimeOfDay.parseLabel(sleep.label)?.start.minutes ?? 1440
-        let usual = DateKey.instant(plan.date, minutes: label >= 18 * 60 ? label : 1440, calendar: plan.calendar)
+        // Before 6 AM it means after midnight, at the end of this same day: "1:00–9:00 AM".
+        let label = TimeOfDay.parseLabel(sleep.label)?.start.minutes ?? 0
+        let usual = DateKey.instant(plan.date, minutes: label < 6 * 60 ? 1440 + label : label >= 18 * 60 ? label : 1440, calendar: plan.calendar)
         guard let wake, !sleep.tags.contains(where: { $0.t == chosenTag }) else { return usual }
         return min(usual, wake.addingTimeInterval(-Double(settings.goalMinutes) * 60))
     }

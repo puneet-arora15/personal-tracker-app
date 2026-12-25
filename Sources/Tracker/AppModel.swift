@@ -646,7 +646,7 @@ final class AppModel {
         let now = Date()
         var nd: [NotificationDay] = []
         var unloaded: Set<String> = []
-        for offset in 0...2 {
+        for offset in -1...2 {   // yesterday too: its bedtime can be after midnight
             let key = DateKey.adding(days: offset, to: today, calendar: calendar)
             if let d = days[key] {
                 nd.append(NotificationDay(plan: DayPlan(date: key, blocks: d.blocks, calendar: calendar), checks: d.checks, plans: plans, gym: d.gym))

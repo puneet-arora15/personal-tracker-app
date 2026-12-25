@@ -130,7 +130,7 @@ final class SleepPlanTests: XCTestCase {
         let bed = try XCTUnwrap(n.first { $0.id == "bed|\(today)" })
         XCTAssertEqual(bed.fire, at(today, "22:00"))
         XCTAssertEqual(bed.title, "🌙 Bed by 10:30 PM")
-        XCTAssertEqual(bed.body, "Time to wind down. Up at 5:30 AM tomorrow.")
+        XCTAssertEqual(bed.body, "Time to wind down. Up at 5:30 AM.")
     }
 
     func testOneBedtimeReminderWhileTheWidgetShowsTheBlocks() {
@@ -141,6 +141,18 @@ final class SleepPlanTests: XCTestCase {
         XCTAssertEqual(kinds(settings), [.dayReview, .bedtime])
         settings.windDown = false
         XCTAssertEqual(kinds(settings), [.dayReview, .blockStart])
+    }
+
+    func testReminderForABedtimeAfterMidnightSurvivesMidnight() throws {
+        var sleep = block(9, "24:00", "Sleep"); sleep.label = "1:00–9:00 AM"
+        sleep.tags = [Tag(t: "bedtime", tx: "BEDTIME SET BY YOU")]
+        let days = [DayPlan(date: today, blocks: [sleep], calendar: london), plan(day(1), first: "9:00")].map { NotificationDay(plan: $0, checks: [:]) }
+        let n = NotificationPlanner.plan(days: days, now: at(day(1), "00:10"), settings: NotificationSettings(), sleep: settings)
+        let bed = try XCTUnwrap(n.first)
+        XCTAssertEqual(bed.id, "bed|\(today)")
+        XCTAssertEqual(bed.fire, at(day(1), "00:30"))
+        XCTAssertEqual(bed.title, "🌙 Bed by 1:00 AM")
+        XCTAssertEqual(bed.body, "Time to wind down. Up at 9:00 AM.")
     }
 
     func testWindDownOffBringsBackTheSleepBlockReminder() {
