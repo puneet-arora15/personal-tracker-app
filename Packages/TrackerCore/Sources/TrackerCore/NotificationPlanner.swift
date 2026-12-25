@@ -50,7 +50,8 @@ public struct NotificationDay: Sendable {
 /// Works out which local notifications to schedule. Local notifications need no push server (or paid
 /// account), but their text is fixed when scheduled, so the app re-plans whenever ticks or the plan change.
 public enum NotificationPlanner {
-    public static func plan(days: [NotificationDay], now: Date, settings: NotificationSettings) -> [PlannedNotification] {
+    /// [widgetShowsBlocks]: the Lock Screen widget has taken over from the block heads-ups. Bedtime still notifies.
+    public static func plan(days: [NotificationDay], now: Date, settings: NotificationSettings, widgetShowsBlocks: Bool = false) -> [PlannedNotification] {
         guard settings.enabled else { return [] }
         var out: [PlannedNotification] = []
 
@@ -62,6 +63,7 @@ public enum NotificationPlanner {
                 for seg in plan.segments where seg.block.isScheduled || seg.block.isMidnightClose {
                     // Tonight's sleep and the big blocks always notify. (Last night's sleep, at 00:00, never does.)
                     let b = seg.block
+                    if widgetShowsBlocks && !b.isMidnightClose { continue }
                     let always = b.isMidnightClose || seg.isBig
                     let pending = b.actionableItems.filter { day.checks[$0.id]?.done != true }
                     let hasWork = !pending.isEmpty || b.isGym

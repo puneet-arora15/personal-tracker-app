@@ -5,7 +5,10 @@ import WidgetKit
 
 @main
 struct TrackerWidgets: WidgetBundle {
-    var body: some Widget { TrackerLiveActivity() }
+    var body: some Widget {
+        TrackerLiveActivity()
+        NowNextWidget()
+    }
 }
 
 /// The Dynamic Island and Lock Screen presentation of the rest between two gym sets.
