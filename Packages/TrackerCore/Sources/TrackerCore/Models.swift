@@ -182,11 +182,12 @@ public struct Todo: Codable, Hashable, Identifiable, Sendable {
     public var done: Bool
     public var source: String
     public var sectionId: Int?    // nil = not in a section
+    public var steps: [TodoStep]
 
     public init(id: Int, title: String, notes: String = "", due: String? = nil, dueTime: String? = nil,
-                priority: String = "normal", done: Bool = false, source: String = "app", sectionId: Int? = nil) {
+                priority: String = "normal", done: Bool = false, source: String = "app", sectionId: Int? = nil, steps: [TodoStep] = []) {
         self.id = id; self.title = title; self.notes = notes; self.due = due; self.dueTime = dueTime
-        self.priority = priority; self.done = done; self.source = source; self.sectionId = sectionId
+        self.priority = priority; self.done = done; self.source = source; self.sectionId = sectionId; self.steps = steps
     }
 
     public init(from decoder: Decoder) throws {
@@ -200,8 +201,9 @@ public struct Todo: Codable, Hashable, Identifiable, Sendable {
         done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
         source = try c.decodeIfPresent(String.self, forKey: .source) ?? "app"
         sectionId = try c.decodeIfPresent(Int.self, forKey: .sectionId)
+        steps = try c.decodeIfPresent([TodoStep].self, forKey: .steps) ?? []
     }
-    enum CodingKeys: String, CodingKey { case id, title, notes, due, dueTime, priority, done, source, sectionId }
+    enum CodingKeys: String, CodingKey { case id, title, notes, due, dueTime, priority, done, source, sectionId, steps }
 
     /// `due` is YYYY-MM-DD, so string comparison orders dates.
     public func isOverdue(today: String) -> Bool { !done && (due.map { $0 < today } ?? false) }

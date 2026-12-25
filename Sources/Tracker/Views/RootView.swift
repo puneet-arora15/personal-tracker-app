@@ -24,5 +24,8 @@ struct RootView: View {
         .onChange(of: model.deepLink) { _, link in
             if link != nil { tab = .today }
         }
+        .onChange(of: model.showWhatNow) { _, show in
+            if show { tab = .today }
+        }
     }
 }

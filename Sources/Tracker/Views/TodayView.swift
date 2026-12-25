@@ -11,6 +11,7 @@ struct TodayView: View {
     struct BlockRef: Identifiable, Hashable { let date: String; let blockID: String; var id: String { date + "|" + blockID } }
 
     var body: some View {
+        @Bindable var model = model
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
@@ -20,6 +21,7 @@ struct TodayView: View {
                         TimelineView(.periodic(from: .now, by: 20)) { ctx in
                             VStack(spacing: 20) {
                                 if isToday { NowCard(plan: plan, now: ctx.date) { openBlock = BlockRef(date: model.selectedDate, blockID: $0) } }
+                                if isToday { WhatNowButton() }
                                 SummaryCard(showWeight: $showWeight)
                                 PlannedTodos()
                                 BlockTimeline(plan: plan, now: isToday ? ctx.date : nil, open: { openBlock = BlockRef(date: model.selectedDate, blockID: $0) })
@@ -54,6 +56,7 @@ struct TodayView: View {
             }
             .sheet(item: $openBlock) { ref in BlockDetailView(date: ref.date, blockID: ref.blockID) }
             .sheet(item: $editor) { BlockEditorView(target: $0) }
+            .sheet(isPresented: $model.showWhatNow) { WhatNowView() }
             .sheet(isPresented: $showWeight) { WeightSheet(date: model.selectedDate) }
             .confirmationDialog("Reset this day to the template?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Reset day", role: .destructive) { Task { await model.apply([PlanOp(.regenerateDay, date: model.selectedDate)]) } }
@@ -330,6 +333,7 @@ struct PlannedTodos: View {
                             .accessibilityLabel("Mark \(t.title) done")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.subheadline.weight(.medium))
+                            if let steps = t.stepsLine { Text(steps).font(.caption).foregroundStyle(Theme.dim).lineLimit(1) }
                             if t.isOverdue(today: model.today) { Text("Overdue · \(t.due ?? "")").font(.caption).foregroundStyle(Theme.red) }
                         }
                         Spacer()

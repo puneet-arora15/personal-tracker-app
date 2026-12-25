@@ -150,6 +150,22 @@ final class ContractTests: XCTestCase {
         XCTAssertFalse(remaining.contains { $0.id == t.id })
     }
 
+    func testTodoStepsRoundTrip() async throws {
+        guard try await api.capabilities().has(TodoStep.capability) else { return }   // server predates steps
+        let steps = [TodoStep(title: "Open the laptop", minutes: 2), TodoStep(title: "Fill in the form")]
+        let t = try await api.addTodo(title: "Contract steps", steps: steps)
+        XCTAssertEqual(t.steps, steps)
+        let after = t.finishingNextStep()
+        try await api.updateTodo(id: t.id, steps: after.steps)
+        let saved = try await api.todos().first { $0.id == t.id }
+        XCTAssertEqual(saved, after)
+        try await api.updateTodo(id: t.id, steps: TodoStep.cleaned(Array(repeating: TodoStep(title: String(repeating: "x", count: 200), minutes: 999), count: 20)))
+        try await api.updateTodo(id: t.id, steps: [])
+        let cleared = try await api.todos().first { $0.id == t.id }
+        XCTAssertEqual(cleared?.steps, [])
+        try await api.deleteTodo(id: t.id)
+    }
+
     func testTodoSectionsRoundTrip() async throws {
         guard try await api.capabilities().has("todo-sections") else { return }   // server predates sections
         let home = try await api.addTodoSection(name: "Contract home"), work = try await api.addTodoSection(name: "Contract work")
