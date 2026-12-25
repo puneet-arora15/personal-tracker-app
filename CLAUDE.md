@@ -14,6 +14,7 @@ Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo 
 - Times are wall-clock via `DateKey.instant` (never add minutes to midnight: DST).
 - Reps are whole 0–99, weight ≤ 99.99 (`InputRules`); the server rejects more.
 - Sign-in: `SignIn.swift` calls Firebase's REST API (no SDK), then `POST /api/session` swaps the ID token for this phone's own `trk_` key. A 401 signs the app out. There is no pasted-key option, and the server address is fixed in `AppModel.server`. Never store the phone key outside the Keychain.
+- Apple Health is read-only and copied to the server while the app is open (`HealthSync`, `HealthService`). The planning chat must not get it unless the owner asks. Entitlements live in `Support/Tracker.entitlements`; `healthkit` works with a free Apple ID, `healthkit.background-delivery` does not get through xtool on one.
 
 ## xtool workaround (do not remove)
 `Package.swift` adds `-u _main` to the `TrackerWidget` linker settings because xtool's `-e _NSExtensionMain` otherwise lets the linker strip the whole widget (xtool-org/xtool#313) → blank Dynamic Island. Diagnose Live Activity reports the extension's binary size to catch a regression.

@@ -3,6 +3,7 @@ version: 1
 bundleID: com.puneet.tracker
 product: Tracker
 infoPath: Support/Tracker-Info.plist
+entitlementsPath: Support/Tracker.entitlements
 extensions:
   - product: TrackerWidget
     infoPath: Support/TrackerWidget-Info.plist

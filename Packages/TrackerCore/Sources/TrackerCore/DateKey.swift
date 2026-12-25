@@ -7,6 +7,12 @@ public enum DateKey {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
+    /// 'YYYY-MM-DD HH:MM' on this phone's clock.
+    static func moment(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.hour, .minute], from: date)
+        return string(from: date, calendar: calendar) + String(format: " %02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
     /// Start of that day (midnight) in [calendar]'s time zone.
     public static func date(from key: String, calendar: Calendar = .current) -> Date? {
         let p = key.split(separator: "-").compactMap { Int($0) }
