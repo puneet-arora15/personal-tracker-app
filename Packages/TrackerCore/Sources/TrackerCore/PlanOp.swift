@@ -9,6 +9,7 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
         case addExercise = "add_exercise", updateExercise = "update_exercise", removeExercise = "remove_exercise"
         case addWeekly = "add_weekly_block", updateWeekly = "update_weekly_block", removeWeekly = "remove_weekly_block", resetWeekly = "reset_weekly_days"
         case setSleep = "set_sleep", setWeeklySleep = "set_weekly_sleep"
+        case addRule = "add_rule", updateRule = "update_rule", deleteRule = "delete_rule"
     }
 
     /// A block's new times, as part of a bedtime or wake-up change.
@@ -56,22 +57,27 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
     public var wakeTime: String?
     public var bedtime: String?
     public var blocks: [BlockTime]?
+    // Planning rule ops.
+    public var ruleId: Int?
+    public var text: String?
 
     enum CodingKeys: String, CodingKey {
         case op, summary, date, blockId, todoId, time, endTime, title, emoji, note, items, due, dueTime, priority, done, sectionId, resume
-        case gymKey, exerciseId, sets, reps, weight, unit, position, days, blockKey, wakeTime, bedtime, blocks
+        case gymKey, exerciseId, sets, reps, weight, unit, position, days, blockKey, wakeTime, bedtime, blocks, ruleId, text
     }
 
     public init(_ op: Kind, summary: String? = nil, date: String? = nil, blockId: Int? = nil, todoId: Int? = nil,
                 time: String? = nil, endTime: String? = nil, title: String? = nil, emoji: String? = nil, note: String? = nil,
                 items: [Item]? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil, resume: Bool? = nil,
                 gymKey: String? = nil, exerciseId: String? = nil, sets: Int? = nil, reps: Int? = nil, weight: Double? = nil, unit: String? = nil,
-                days: [String]? = nil, blockKey: String? = nil, wakeTime: String? = nil, bedtime: String? = nil, blocks: [BlockTime]? = nil) {
+                days: [String]? = nil, blockKey: String? = nil, wakeTime: String? = nil, bedtime: String? = nil, blocks: [BlockTime]? = nil,
+                ruleId: Int? = nil, text: String? = nil) {
         self.op = op; self.summary = summary; self.date = date; self.blockId = blockId; self.todoId = todoId
         self.time = time; self.endTime = endTime; self.title = title; self.emoji = emoji; self.note = note
         self.items = items; self.due = due; self.dueTime = dueTime; self.priority = priority; self.done = done; self.sectionId = sectionId; self.resume = resume
         self.gymKey = gymKey; self.exerciseId = exerciseId; self.sets = sets; self.reps = reps; self.weight = weight; self.unit = unit
         self.days = days; self.blockKey = blockKey; self.wakeTime = wakeTime; self.bedtime = bedtime; self.blocks = blocks
+        self.ruleId = ruleId; self.text = text
     }
 
     public var touchesSchedule: Bool {
@@ -87,7 +93,11 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
         switch op { case .addWeekly, .updateWeekly, .removeWeekly, .resetWeekly, .setWeeklySleep: return true; default: return false }
     }
 
-    public var touchesTodos: Bool { !touchesSchedule && !touchesGymPlan && !touchesWeek }
+    public var touchesRules: Bool {
+        switch op { case .addRule, .updateRule, .deleteRule: return true; default: return false }
+    }
+
+    public var touchesTodos: Bool { !touchesSchedule && !touchesGymPlan && !touchesWeek && !touchesRules }
 
     /// The server's summary if it sent one, otherwise a sentence built from the fields.
     public func describe(blocks: [Block] = [], todos: [Todo] = []) -> String {
@@ -123,6 +133,9 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
         case .setSleep, .setWeeklySleep:
             let times = [wakeTime.map { "wake up at \(t($0))" }, bedtime.map { "in bed by \(t($0))" }].compactMap { $0 }.joined(separator: ", ")
             return (op == .setWeeklySleep ? "Every \(weekdays): " : "Sleep: ") + times
+        case .addRule: return "Remember rule: \(text ?? "")"
+        case .updateRule: return "Change rule to: \(text ?? "")"
+        case .deleteRule: return "Forget a rule"
         case .removeExercise: return "Remove an exercise from \(gymKey ?? "the gym plan")"
         }
     }
@@ -145,7 +158,7 @@ public struct PlanChatRequest: Codable, Sendable {
     public var timezone: String
     public var history: [PlanChatTurn]
     /// Kinds of op this app can read. The server never proposes one that isn't listed, because an unknown op fails the whole reply.
-    public var supports = ["gym-ops", "week-ops", "todo-sections", "sleep-ops"]
+    public var supports = ["gym-ops", "week-ops", "todo-sections", "sleep-ops", PlanRule.capability]
     public init(message: String, date: String, today: String, timezone: String, history: [PlanChatTurn] = []) {
         self.message = message; self.date = date; self.today = today; self.timezone = timezone; self.history = history
     }

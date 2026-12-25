@@ -42,6 +42,7 @@ struct PlanChatView: View {
         "Get me to bed by 11 and up at 6 tomorrow",
         "Add 'call plumber' to my tasks for Friday",
     ]
+    private let ruleSuggestion = "Remember: leave at least 1 h 30 min between a meal and the gym"
 
     var body: some View {
         NavigationStack {
@@ -146,7 +147,7 @@ struct PlanChatView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "Try asking").padding(.top, 8)
-                ForEach(suggestions, id: \.self) { s in
+                ForEach(suggestions + (model.supportsPlanRules ? [ruleSuggestion] : []), id: \.self) { s in
                     Button { Task { await send(s) } } label: {
                         HStack {
                             Text(s).font(.subheadline).multilineTextAlignment(.leading)
