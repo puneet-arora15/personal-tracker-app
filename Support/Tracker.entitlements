@@ -5,5 +5,11 @@
 	<!-- Reading Apple Health. Works with a free Apple ID. -->
 	<key>com.apple.developer.healthkit</key>
 	<true/>
+	<!-- Shares the schedule between the app and its Lock Screen widget. Signing tools
+	     rename it, so WidgetStore reads the real name from the signing profile. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.puneet.tracker</string>
+	</array>
 </dict>
 </plist>

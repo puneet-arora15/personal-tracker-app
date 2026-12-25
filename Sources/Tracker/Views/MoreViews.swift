@@ -109,6 +109,7 @@ struct SettingsView: View {
     @State private var authStatus: UNAuthorizationStatus = .notDetermined
     @State private var report = ""
     @State private var confirmEraseHealth = false
+    @State private var widgetStatus = WidgetService.Status.notAdded
 
     var body: some View {
         Form {
@@ -140,7 +141,14 @@ struct SettingsView: View {
                         return .done("Arrives in 5 seconds")
                     }
                 } header: { Text("Notifications") } footer: {
-                    Text("Work, sleep and other long blocks always notify. Planned on this phone from your schedule, so they work without a server push. They refresh whenever you open the app or tick something, and in the background when iOS allows.\nLast background refresh: \(BackgroundRefreshService.lastRun?.formatted(date: .abbreviated, time: .shortened) ?? "not yet").")
+                    Text("Work, sleep and other long blocks always notify, unless the Lock Screen widget replaces them. Planned on this phone from your schedule, so they work without a server push. They refresh whenever you open the app or tick something, and in the background when iOS allows.\nLast background refresh: \(BackgroundRefreshService.lastRun?.formatted(date: .abbreviated, time: .shortened) ?? "not yet").")
+                }
+
+                Section {
+                    LabeledContent("Status") { Text(widgetStatusText).foregroundStyle(widgetStatus == .working ? Theme.green : Theme.amber) }
+                    Toggle("Replaces block reminders", isOn: Binding(get: { model.widgetReplacesReminders }, set: { model.setWidgetReplacesReminders($0) }))
+                } header: { Text("Lock Screen widget") } footer: {
+                    Text("Shows what's on now and what's next. To add it, touch and hold the Lock Screen, tap Customise, then the area under the clock, and choose Tracker. Once it is working, block reminders stop; bedtime and the evening check-in stay. If you remove it, block reminders come back when the app next runs.")
                 }
 
                 Section {
@@ -192,6 +200,7 @@ struct SettingsView: View {
             notif = model.notificationSettings
             reviewTime = TimeOfDay(minutes: notif.endOfDayMinutes).asDate(on: model.today)
             authStatus = await NotificationService.shared.authorizationStatus()
+            widgetStatus = await WidgetService.status()
         }
         .onChange(of: notif) { _, v in model.updateNotificationSettings(v) }
         .onChange(of: reviewTime) { _, v in notif.endOfDayMinutes = TimeOfDay(date: v).minutes }
@@ -211,6 +220,15 @@ struct SettingsView: View {
             Text(model.supportsHealthData
                  ? "Copies sleep, workouts, steps, active energy, exercise minutes, resting heart rate and heart rate variability to your own server when you open the app, starting with the last 90 days. Insights compares them with your schedule and gym log. Tracker never changes Apple Health, and the planning chat doesn't see this data."
                  : "Needs a newer version of the tracker server.")
+        }
+    }
+
+    private var widgetStatusText: String {
+        switch widgetStatus {
+        case .notShared: return "Can't share the schedule"
+        case .notAdded: return "Not added"
+        case .waiting: return "Added, waiting for iOS"
+        case .working: return "Working"
         }
     }
 

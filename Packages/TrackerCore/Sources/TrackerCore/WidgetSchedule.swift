@@ -1,0 +1,79 @@
+import Foundation
+
+/// What the Lock Screen widget shows from one moment until the next change.
+public struct WidgetMoment: Equatable, Sendable {
+    public struct Slot: Equatable, Sendable {
+        public var title: String
+        public var start: Date
+        public var end: Date
+        public init(title: String, start: Date, end: Date) { self.title = title; self.start = start; self.end = end }
+    }
+
+    public var date: Date
+    /// The block running now; nil is free time.
+    public var now: Slot?
+    /// The block that starts next; nil when the schedule the widget has ends first.
+    public var next: Slot?
+    /// The widget has no schedule for this moment: signed out, or the app hasn't refreshed it for days.
+    public var isMissing: Bool
+
+    public init(date: Date, now: Slot? = nil, next: Slot? = nil, isMissing: Bool = false) {
+        self.date = date; self.now = now; self.next = next; self.isMissing = isMissing
+    }
+}
+
+/// The schedule the app hands to the widget: today and the days after it, holding only what the widget needs.
+/// Kept as wall-clock blocks, not instants, so a change of time zone moves them as it does in the app.
+public struct WidgetSchedule: Codable, Equatable, Sendable {
+    public struct Day: Codable, Equatable, Sendable {
+        public var date: String
+        public var blocks: [Block]
+        public init(date: String, blocks: [Block]) {
+            self.date = date
+            self.blocks = blocks.map {
+                Block(serverID: $0.serverID, time: $0.time, endTime: $0.endTime, label: $0.label, title: $0.title, emoji: $0.emoji, isBookend: $0.isBookend)
+            }
+        }
+    }
+
+    public private(set) var days: [Day]
+
+    /// Keeps the days up to the first missing one, so a day that never loaded isn't shown as free time.
+    public init(days: [Day], calendar: Calendar = .current) {
+        var run: [Day] = []
+        for day in days.sorted(by: { $0.date < $1.date }) {
+            if let last = run.last, DateKey.adding(days: 1, to: last.date, calendar: calendar) != day.date { break }
+            run.append(day)
+        }
+        self.days = run
+    }
+
+    /// The schedule for [today] and the two days after it. A day the app hasn't loaded keeps what [previous] had.
+    public static func current(today: String, loaded: [String: [Block]], previous: WidgetSchedule?, calendar: Calendar = .current) -> WidgetSchedule? {
+        let days = (0...2).compactMap { offset -> Day? in
+            let key = DateKey.adding(days: offset, to: today, calendar: calendar)
+            if let blocks = loaded[key] { return Day(date: key, blocks: blocks) }
+            return previous?.days.first { $0.date == key }
+        }
+        guard days.first?.date == today else { return nil }
+        return WidgetSchedule(days: days, calendar: calendar)
+    }
+
+    /// One moment for [now] and one for every later change, ending with a "missing" one when the schedule runs out.
+    public func moments(from now: Date, calendar: Calendar = .current) -> [WidgetMoment] {
+        guard let first = days.first, let last = days.last else { return [WidgetMoment(date: now, isMissing: true)] }
+        let from = DateKey.instant(first.date, minutes: 0, calendar: calendar)
+        let until = DateKey.instant(last.date, minutes: 1440, calendar: calendar)
+        guard now >= from, now < until else { return [WidgetMoment(date: now, isMissing: true)] }
+
+        // Sleep included: it is what is on at night, and what follows the last block of the evening.
+        let segments = days.flatMap { DayPlan(date: $0.date, blocks: $0.blocks, calendar: calendar).segments }
+        let changes = Set(segments.flatMap { [$0.start, $0.end] }).filter { $0 > now && $0 < until }.sorted()
+        func slot(_ s: Segment) -> WidgetMoment.Slot { .init(title: s.block.displayTitle, start: s.start, end: s.end) }
+        return ([now] + changes).map { date in
+            WidgetMoment(date: date,
+                         now: segments.last { $0.contains(date) }.map(slot),
+                         next: segments.first { $0.start > date }.map(slot))
+        } + [WidgetMoment(date: until, isMissing: true)]
+    }
+}

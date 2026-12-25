@@ -7,6 +7,7 @@ entitlementsPath: Support/Tracker.entitlements
 extensions:
   - product: TrackerWidget
     infoPath: Support/TrackerWidget-Info.plist
+    entitlementsPath: Support/TrackerWidget.entitlements
 
 # App icon (1024x1024 PNG)
 iconPath: Support/AppIcon.png

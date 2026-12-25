@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Shares the schedule between the app and its Lock Screen widget. Signing tools
+	     rename it, so WidgetStore reads the real name from the signing profile. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.puneet.tracker</string>
+	</array>
+</dict>
+</plist>
