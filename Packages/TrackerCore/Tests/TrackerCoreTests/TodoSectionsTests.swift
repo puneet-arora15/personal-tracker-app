@@ -30,7 +30,7 @@ final class TodoSectionsTests: XCTestCase {
     func testByDateLeavesOutEmptyGroups() {
         let todos = [todo(1), todo(2, due: "2026-12-20"), todo(3, due: "2027-01-05"), todo(4, due: "2026-12-26"), todo(5, due: today, done: true)]
         let groups = TodoGroup.byDate(todos, today: today)
-        XCTAssertEqual(groups.map(\.title), ["Overdue", "Upcoming", "Someday"])
+        XCTAssertEqual(groups.map(\.title), ["From earlier", "Upcoming", "Someday"])
         XCTAssertEqual(groups.map { $0.todos.map(\.id) }, [[2], [4, 3], [1]])
         XCTAssertEqual(TodoGroup.byDate([todo(6, due: today)], today: today).map(\.kind), [.today])
     }

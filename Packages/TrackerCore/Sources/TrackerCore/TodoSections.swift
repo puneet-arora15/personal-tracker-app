@@ -22,7 +22,7 @@ public struct TodoGroup: Hashable, Identifiable, Sendable {
 
     public var title: String {
         switch kind {
-        case .overdue: return "Overdue"
+        case .overdue: return "From earlier"
         case .today: return "Today"
         case .upcoming: return "Upcoming"
         case .someday: return "Someday"

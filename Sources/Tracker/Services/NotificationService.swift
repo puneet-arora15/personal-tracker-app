@@ -53,6 +53,19 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// One alert when a "What now?" timer ends; nil takes it away.
+    func setFocusEnd(_ timer: FocusTimer?) async {
+        center.removePendingNotificationRequests(withIdentifiers: [BackgroundRefresh.focusID])
+        guard let timer, timer.end > Date() else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Time's up"
+        content.body = "\(timer.title). Done, or five more minutes?"
+        content.sound = .default
+        content.userInfo = ["kind": BackgroundRefresh.focusID]
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(timer.end.timeIntervalSinceNow, 1), repeats: false)
+        try? await center.add(UNNotificationRequest(identifier: BackgroundRefresh.focusID, content: content, trigger: trigger))
+    }
+
     func scheduleTest() async {
         let content = UNMutableNotificationContent()
         content.title = "Tracker"
@@ -78,6 +91,10 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if info["kind"] as? String == BackgroundRefresh.focusID {
+            await MainActor.run { AppModel.shared.showWhatNow = true }
+            return
+        }
         let date = info["date"] as? String ?? ""
         let dow = info["dow"] as? Int ?? 0
         let blockID = info["blockID"] as? String

@@ -3,6 +3,11 @@ import Observation
 import TrackerCore
 import UIKit
 
+enum PlanRequest {
+    /// The server's planning prompt explains what this asks for.
+    static let behind = "I'm behind. Replan the rest of today from now."
+}
+
 struct DeepLink: Equatable { var date: String; var blockID: String? }
 
 enum Haptics {
@@ -64,6 +69,11 @@ final class AppModel {
     var rest: RestState?
     var banner: String?
     var deepLink: DeepLink?
+    var showWhatNow = false
+    /// A message another screen wants sent to the Plan chat, about today.
+    var planRequest: String?
+    /// The timer running on "What now?". Kept across launches.
+    private(set) var focus: FocusTimer?
     var configured: Bool { api != nil }
 
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -78,6 +88,8 @@ final class AppModel {
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
     var supportsPlanPhotos: Bool { supportsPlanChat && capabilities?.has(PlanPhoto.capability) == true }
     var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
+    var supportsTodoSteps: Bool { capabilities?.has(TodoStep.capability) ?? false }
+    var supportsStepSuggestions: Bool { supportsTodoSteps && capabilities?.has(TodoStep.suggestCapability) == true }
     var supportsPlanRules: Bool { capabilities?.has(PlanRule.capability) ?? false }
     var supportsReminderImport: Bool { capabilities?.has(ReminderImport.capability) ?? false }
     var supportsHealthData: Bool { capabilities?.has(HealthSync.capability) ?? false }
@@ -165,6 +177,7 @@ final class AppModel {
         capabilities = nil
         plans = [:]; days = [:]; todos = []; todoSections = []; planRules = []; weightHistory = []; badminton = [:]
         stopRest()
+        await setFocus(nil)
         NotificationService.shared.removeAll()
         WidgetService.clear()
         await syncSystemSurfaces()
@@ -290,6 +303,7 @@ final class AppModel {
         do {
             todos = try await api.todos()
             if supportsTodoSections { todoSections = try await api.todoSections() }
+            if let focus, focus.todo(in: todos) == nil { await setFocus(nil) }   // finished or changed elsewhere
         } catch { report(error) }
     }
 
@@ -553,15 +567,18 @@ final class AppModel {
 
     // MARK: to-dos
 
-    func addTodo(title: String, due: String?, priority: String, sectionId: Int? = nil) async {
+    func addTodo(title: String, due: String?, priority: String, sectionId: Int? = nil, steps: [TodoStep]? = nil) async {
         guard let api else { return }
-        do { try await api.addTodo(title: title, due: due, priority: priority, sectionId: sectionId); await loadTodos() } catch { report(error) }
+        do { try await api.addTodo(title: title, due: due, priority: priority, sectionId: sectionId, steps: steps); await loadTodos() } catch { report(error) }
     }
 
-    func updateTodo(_ t: Todo, title: String? = nil, due: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil) async {
+    func updateTodo(_ t: Todo, title: String? = nil, due: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil, steps: [TodoStep]? = nil) async {
         guard let api else { return }
-        if let i = todos.firstIndex(where: { $0.id == t.id }), let done { todos[i].done = done }
-        do { try await api.updateTodo(id: t.id, title: title, due: due, priority: priority, done: done, sectionId: sectionId); await loadTodos() } catch { report(error); await loadTodos() }
+        if let i = todos.firstIndex(where: { $0.id == t.id }) {
+            if let done { todos[i].done = done }
+            if let steps { todos[i].steps = steps }
+        }
+        do { try await api.updateTodo(id: t.id, title: title, due: due, priority: priority, done: done, sectionId: sectionId, steps: steps); await loadTodos() } catch { report(error); await loadTodos() }
     }
 
     func deleteTodo(_ t: Todo) async {
@@ -569,6 +586,35 @@ final class AppModel {
         todos.removeAll { $0.id == t.id }
         do { try await api.deleteTodo(id: t.id) } catch { report(error); await loadTodos() }
     }
+
+    func suggestSteps(title: String, notes: String) async throws -> [TodoStep] {
+        guard let api else { throw APIError.unreachable }
+        return try await api.suggestSteps(title: title, notes: notes)
+    }
+
+    // MARK: what now
+
+    func startFocus(_ t: Todo) async { await setFocus(FocusTimer(todo: t, start: Date())) }
+    func extendFocus() async { await setFocus(focus?.extended(at: Date())) }
+    func stopFocus() async { await setFocus(nil) }
+
+    /// Ticks the task's next step, or the task itself when that was the last one.
+    func finishNextStep(_ t: Todo) async {
+        await setFocus(nil)
+        Haptics.success()
+        let after = t.finishingNextStep()
+        await updateTodo(t, done: after.done ? true : nil, steps: after.steps == t.steps ? nil : after.steps)
+    }
+
+    private static let focusKey = "focusTimer"
+
+    private func setFocus(_ timer: FocusTimer?) async {
+        focus = timer
+        UserDefaults.standard.set(timer.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.focusKey)
+        await NotificationService.shared.setFocusEnd(timer)
+    }
+
+    // MARK: to-do sections
 
     func addTodoSection(name: String) async { await editSections { try await $0.addTodoSection(name: name) } }
     func renameTodoSection(_ s: TodoSection, to name: String) async { await editSections { try await $0.renameTodoSection(id: s.id, name: name) } }
@@ -744,6 +790,7 @@ final class AppModel {
             sleepSettings = s.sleep ?? SleepSettings()
             widgetReplacesReminders = s.widgetReplacesReminders ?? true
         }
+        focus = UserDefaults.standard.data(forKey: Self.focusKey).flatMap { try? JSONDecoder().decode(FocusTimer.self, from: $0) }
         SecretStore.deleteOldSharedKey()
         phoneKey = SecretStore.readPhoneKey() ?? ""
     }

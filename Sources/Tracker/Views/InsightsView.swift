@@ -38,6 +38,7 @@ struct InsightsView: View {
         section("Momentum") {
             tiles([(String(s.workouts.thisWeek), "This week"), (String(s.workouts.lastWeek), "Last week"),
                    ("\(s.workouts.streak)d", "Streak"), (s.workouts.daysSinceLast.map { "\($0)d" } ?? "—", "Since last")])
+            Text("One missed day a week doesn't end your streak.").font(.caption).foregroundStyle(Theme.dim)
             bars("Workouts per week", s.workouts.byWeek.map { (String($0.weekStart.suffix(5)), Double($0.count)) })
         }
         section("Strength") {

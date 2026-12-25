@@ -87,7 +87,7 @@ struct TasksView: View {
             if group.todos.isEmpty { Text("No tasks").font(.subheadline).foregroundStyle(Theme.dim) }
         } header: {
             HStack(spacing: 4) {
-                SectionLabel(text: group.title, color: group.kind == .overdue ? Theme.red : .primary)
+                SectionLabel(text: group.title)
                 Spacer()
                 Text("\(group.todos.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
                 if let s = group.section { sectionButtons(s) }
@@ -168,7 +168,8 @@ struct TasksView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).multilineTextAlignment(.leading).strikethrough(t.done).foregroundStyle(t.done ? Theme.dim : Color.primary)
-                if let due = t.due { Text(dueText(due, overdue: t.isOverdue(today: model.today))).font(.caption).foregroundStyle(t.isOverdue(today: model.today) ? Theme.red : Theme.dim) }
+                if !t.done, let steps = t.stepsLine { Text(steps).font(.caption).foregroundStyle(Theme.dim).lineLimit(1) }
+                if let due = t.due { Text(dueText(due, passed: t.isOverdue(today: model.today))).font(.caption).foregroundStyle(Theme.dim) }
             }
             Spacer()
             if t.priority == "high" { Image(systemName: "flag.fill").font(.footnote).foregroundStyle(Theme.red).accessibilityLabel("High priority") }
@@ -176,10 +177,10 @@ struct TasksView: View {
         .frame(minHeight: 44)
     }
 
-    private func dueText(_ key: String, overdue: Bool) -> String {
+    private func dueText(_ key: String, passed: Bool) -> String {
         guard let d = DateKey.date(from: key) else { return key }
         let s = d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        return overdue ? "Overdue · \(s)" : "Due \(s)"
+        return passed ? "Planned for \(s)" : "Due \(s)"
     }
 }
 
@@ -187,17 +188,36 @@ struct TodoEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let todo: Todo?
-    @State var sectionId = TodoSection.none
+    /// Ask Claude for steps as soon as the editor opens.
+    let breakDown: Bool
+    @State private var sectionId: Int
     @State private var title = ""
     @State private var hasDue = false
     @State private var due = Date()
     @State private var priority = "normal"
+    @State private var steps: [StepDraft] = []
+    /// Kept from opening, so saving can tell whether the steps were edited.
+    @State private var savedSteps: [TodoStep] = []
+    @State private var suggesting = false
+    @State private var suggestProblem: String?
+
+    private struct StepDraft: Identifiable {
+        let id = UUID()
+        var step: TodoStep
+    }
+
+    init(todo: Todo?, sectionId: Int = TodoSection.none, breakDown: Bool = false) {
+        self.todo = todo
+        self.breakDown = breakDown
+        _sectionId = State(initialValue: sectionId)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Group {
                     Section { TextField("What needs doing?", text: $title).font(.headline) }
+                    if model.supportsTodoSteps { stepsSection }
                     Section {
                         Toggle("Due date", isOn: $hasDue.animation())
                         if hasDue { DatePicker("Due", selection: $due, displayedComponents: .date) }
@@ -224,26 +244,103 @@ struct TodoEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Save") { Task { await save(); dismiss() } }.fontWeight(.semibold).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty) }
+                ToolbarItem(placement: .topBarTrailing) { Button("Save") { Task { await save(); dismiss() } }.fontWeight(.semibold).disabled(cleanTitle.isEmpty || suggesting) }
             }
             .onAppear {
                 guard let t = todo else { return }
                 title = t.title; priority = t.priority; sectionId = t.sectionId ?? TodoSection.none
+                savedSteps = t.steps
+                steps = t.steps.map { StepDraft(step: $0) }
                 if let d = t.due, let date = DateKey.date(from: d) { hasDue = true; due = date }
+                if breakDown && t.steps.isEmpty { Task { await suggest() } }
             }
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Theme.bg)
     }
 
+    private var cleanTitle: String { title.trimmingCharacters(in: .whitespaces) }
+
+    private var stepsSection: some View {
+        Section {
+            ForEach($steps) { $draft in StepRow(step: $draft.step) }
+                .onDelete { steps.remove(atOffsets: $0) }
+                .onMove { steps.move(fromOffsets: $0, toOffset: $1) }
+            if steps.count < TodoStep.maxCount {
+                Button { steps.append(StepDraft(step: TodoStep(title: ""))) } label: { Label("Add step", systemImage: "plus") }
+            }
+            if model.supportsStepSuggestions && steps.isEmpty {
+                Button { Task { await suggest() } } label: {
+                    HStack {
+                        Label(suggesting ? "Breaking it down…" : "Break it down", systemImage: "sparkles")
+                        Spacer()
+                        if suggesting { ProgressView() }
+                    }
+                }
+                .disabled(cleanTitle.isEmpty || suggesting)
+            }
+        } header: { Text("Steps") } footer: {
+            if let suggestProblem {
+                Text(suggestProblem).foregroundStyle(Theme.amber)
+            } else if !steps.isEmpty {
+                Text("Change anything that doesn't fit. Swipe left to delete, hold to move.")
+            } else if model.supportsStepSuggestions {
+                Text("Claude suggests small steps with times. Nothing is saved until you tap Save.")
+            }
+        }
+    }
+
+    private func suggest() async {
+        suggesting = true
+        suggestProblem = nil
+        defer { suggesting = false }
+        do {
+            let found = try await model.suggestSteps(title: cleanTitle, notes: todo?.notes ?? "")
+            // Steps typed while Claude was thinking stay.
+            steps.append(contentsOf: found.map { StepDraft(step: $0) })
+        } catch {
+            if (error as? APIError)?.isUnauthorized == true { model.report(error) }
+            suggestProblem = error.localizedDescription
+        }
+    }
+
     private func save() async {
-        let text = title.trimmingCharacters(in: .whitespaces)
+        let text = cleanTitle
+        let newSteps = TodoStep.cleaned(steps.map(\.step))
+        let changedSteps = newSteps == savedSteps ? nil : newSteps
         let dueKey = hasDue ? DateKey.string(from: due) : nil
         if let t = todo {
             let moved = sectionId != (t.sectionId ?? TodoSection.none)
-            await model.updateTodo(t, title: text, due: dueKey ?? "", priority: priority, sectionId: moved ? sectionId : nil)
+            await model.updateTodo(t, title: text, due: dueKey ?? "", priority: priority, sectionId: moved ? sectionId : nil, steps: changedSteps)
         } else {
-            await model.addTodo(title: text, due: dueKey, priority: priority, sectionId: sectionId == TodoSection.none ? nil : sectionId)
+            await model.addTodo(title: text, due: dueKey, priority: priority, sectionId: sectionId == TodoSection.none ? nil : sectionId, steps: changedSteps)
+        }
+    }
+}
+
+/// One step in the task editor: tick, words, minutes.
+private struct StepRow: View {
+    @Binding var step: TodoStep
+
+    /// Text, because a number field only passes its value on once it loses the keyboard, which tapping Save doesn't wait for.
+    private var minutes: Binding<String> {
+        Binding(get: { step.minutes.map(String.init) ?? "" }, set: { step.minutes = Int($0.filter(\.isNumber).prefix(3)) })
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button { step.done.toggle() } label: { TickBox(done: step.done, color: Theme.accent).frame(width: 32, height: 44) }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(step.done ? "Mark step not done" : "Mark step done")
+            TextField("Step", text: $step.title, axis: .vertical)
+                .foregroundStyle(step.done ? Theme.dim : Color.primary)
+            TextField("–", text: minutes)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 44)
+                .accessibilityLabel("Minutes")
+            Text("min").font(.caption).foregroundStyle(Theme.dim)
         }
     }
 }
