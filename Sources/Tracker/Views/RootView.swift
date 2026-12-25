@@ -27,5 +27,8 @@ struct RootView: View {
         .onChange(of: model.showWhatNow) { _, show in
             if show { tab = .today }
         }
+        .onChange(of: model.planRequest) { _, request in
+            if request != nil { tab = .plan }
+        }
     }
 }

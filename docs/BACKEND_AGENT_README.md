@@ -56,7 +56,7 @@ Facts about real data that the rules below depend on (verified against a live da
 { "version": 1, "features": ["plan-chat", "plan-apply", "block-end-times"] }
 ```
 
-The app reads `plan-chat`, `plan-photos` and `todo-sections`. Only list a feature when it is fully working.
+The app reads `plan-chat`, `plan-photos`, `todo-sections`, `todo-steps` and `step-suggestions`. Only list a feature when it is fully working.
 
 ---
 
@@ -214,6 +214,10 @@ Add `dueTime String?` (`"HH:MM"`) to `Todo`; accept on POST/PATCH (`""` clears),
 ### Sections
 
 Built, listed as `todo-sections` in capabilities. `GET/POST /api/todo-sections` (`{name}`, at most 40 characters, unique ignoring case), `PATCH/DELETE /api/todo-sections/:id`, `PUT /api/todo-sections/order` `{ids}` (every section). `sectionId` on POST/PATCH `/api/todos` and on `add_todo`/`update_todo`; `0` or `null` means no section. Deleting a section keeps its to-dos. `/plan/chat` offers `sectionId` only when the app sends `todo-sections` in `supports`.
+
+### Steps
+
+Built. `todo-steps`: every to-do has `steps`, `[{title, minutes, done}]` in order (at most 12; `minutes` 1–240 or null). `steps` on POST/PATCH `/api/todos` replaces the whole list. `step-suggestions` (only when Claude is set up): `POST /api/plan/steps` `{title, notes?}` returns `{steps}` and saves nothing.
 
 ---
 

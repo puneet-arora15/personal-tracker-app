@@ -6,6 +6,8 @@ struct TodayView: View {
     @State private var openBlock: BlockRef?
     @State private var editor: EditorTarget?
     @State private var showWeight = false
+    @State private var showCatchUp = false
+    @AppStorage("catchUpOffered") private var catchUpOffered = ""
     @State private var confirmReset = false
 
     struct BlockRef: Identifiable, Hashable { let date: String; let blockID: String; var id: String { date + "|" + blockID } }
@@ -21,7 +23,13 @@ struct TodayView: View {
                         TimelineView(.periodic(from: .now, by: 20)) { ctx in
                             VStack(spacing: 20) {
                                 if isToday { NowCard(plan: plan, now: ctx.date) { openBlock = BlockRef(date: model.selectedDate, blockID: $0) } }
-                                if isToday { WhatNowButton() }
+                                if isToday {
+                                    HelpButtons()
+                                    if CatchUp.isOffered(model.todos, today: model.today, lastOffered: catchUpOffered) && !showCatchUp {
+                                        CatchUpCard(count: CatchUp.tasks(model.todos, today: model.today).count,
+                                                    open: { showCatchUp = true }, notNow: { catchUpOffered = model.today })
+                                    }
+                                }
                                 SummaryCard(showWeight: $showWeight)
                                 PlannedTodos()
                                 BlockTimeline(plan: plan, now: isToday ? ctx.date : nil, open: { openBlock = BlockRef(date: model.selectedDate, blockID: $0) })
@@ -45,6 +53,9 @@ struct TodayView: View {
                     Menu {
                         Button { editor = .new(date: model.selectedDate) } label: { Label("Add block", systemImage: "plus") }
                         Button { showWeight = true } label: { Label("Log weight", systemImage: "scalemass") }
+                        if !CatchUp.tasks(model.todos, today: model.today).isEmpty {
+                            Button { showCatchUp = true } label: { Label("Sort tasks from earlier", systemImage: "tray.full") }
+                        }
                         Divider()
                         Button(role: .destructive) { confirmReset = true } label: { Label("Reset day to template", systemImage: "arrow.counterclockwise") }
                     } label: { Image(systemName: "ellipsis.circle") }
@@ -56,6 +67,7 @@ struct TodayView: View {
             }
             .sheet(item: $openBlock) { ref in BlockDetailView(date: ref.date, blockID: ref.blockID) }
             .sheet(item: $editor) { BlockEditorView(target: $0) }
+            .sheet(isPresented: $showCatchUp, onDismiss: { catchUpOffered = model.today }) { CatchUpView() }
             .sheet(isPresented: $model.showWhatNow) { WhatNowView() }
             .sheet(isPresented: $showWeight) { WeightSheet(date: model.selectedDate) }
             .confirmationDialog("Reset this day to the template?", isPresented: $confirmReset, titleVisibility: .visible) {
@@ -323,18 +335,16 @@ struct PlannedTodos: View {
 
     var body: some View {
         let todos = model.todosDue(on: model.selectedDate)
-        let overdue = model.selectedDate == model.today ? model.todos.filter { $0.isOverdue(today: model.today) } : []
-        if !todos.isEmpty || !overdue.isEmpty {
+        if !todos.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Planned")
-                ForEach(overdue + todos) { t in
+                ForEach(todos) { t in
                     HStack(spacing: 12) {
                         Button { Task { await model.updateTodo(t, done: true) } } label: { TickBox(done: false, color: Theme.accent).frame(width: 32, height: 44) }.buttonStyle(PressableStyle())
                             .accessibilityLabel("Mark \(t.title) done")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.subheadline.weight(.medium))
                             if let steps = t.stepsLine { Text(steps).font(.caption).foregroundStyle(Theme.dim).lineLimit(1) }
-                            if t.isOverdue(today: model.today) { Text("Overdue · \(t.due ?? "")").font(.caption).foregroundStyle(Theme.red) }
                         }
                         Spacer()
                         if t.priority == "high" { Image(systemName: "flag.fill").font(.footnote).foregroundStyle(Theme.red).accessibilityLabel("High priority") }

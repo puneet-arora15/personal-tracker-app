@@ -87,7 +87,7 @@ struct TasksView: View {
             if group.todos.isEmpty { Text("No tasks").font(.subheadline).foregroundStyle(Theme.dim) }
         } header: {
             HStack(spacing: 4) {
-                SectionLabel(text: group.title, color: group.kind == .overdue ? Theme.red : .primary)
+                SectionLabel(text: group.title)
                 Spacer()
                 Text("\(group.todos.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
                 if let s = group.section { sectionButtons(s) }
@@ -169,7 +169,7 @@ struct TasksView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).multilineTextAlignment(.leading).strikethrough(t.done).foregroundStyle(t.done ? Theme.dim : Color.primary)
                 if !t.done, let steps = t.stepsLine { Text(steps).font(.caption).foregroundStyle(Theme.dim).lineLimit(1) }
-                if let due = t.due { Text(dueText(due, overdue: t.isOverdue(today: model.today))).font(.caption).foregroundStyle(t.isOverdue(today: model.today) ? Theme.red : Theme.dim) }
+                if let due = t.due { Text(dueText(due, passed: t.isOverdue(today: model.today))).font(.caption).foregroundStyle(Theme.dim) }
             }
             Spacer()
             if t.priority == "high" { Image(systemName: "flag.fill").font(.footnote).foregroundStyle(Theme.red).accessibilityLabel("High priority") }
@@ -177,10 +177,10 @@ struct TasksView: View {
         .frame(minHeight: 44)
     }
 
-    private func dueText(_ key: String, overdue: Bool) -> String {
+    private func dueText(_ key: String, passed: Bool) -> String {
         guard let d = DateKey.date(from: key) else { return key }
         let s = d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        return overdue ? "Overdue · \(s)" : "Due \(s)"
+        return passed ? "Planned for \(s)" : "Due \(s)"
     }
 }
 
@@ -188,7 +188,9 @@ struct TodoEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let todo: Todo?
-    @State var sectionId = TodoSection.none
+    /// Ask Claude for steps as soon as the editor opens.
+    let breakDown: Bool
+    @State private var sectionId: Int
     @State private var title = ""
     @State private var hasDue = false
     @State private var due = Date()
@@ -202,6 +204,12 @@ struct TodoEditor: View {
     private struct StepDraft: Identifiable {
         let id = UUID()
         var step: TodoStep
+    }
+
+    init(todo: Todo?, sectionId: Int = TodoSection.none, breakDown: Bool = false) {
+        self.todo = todo
+        self.breakDown = breakDown
+        _sectionId = State(initialValue: sectionId)
     }
 
     var body: some View {
@@ -244,6 +252,7 @@ struct TodoEditor: View {
                 savedSteps = t.steps
                 steps = t.steps.map { StepDraft(step: $0) }
                 if let d = t.due, let date = DateKey.date(from: d) { hasDue = true; due = date }
+                if breakDown && t.steps.isEmpty { Task { await suggest() } }
             }
         }
         .presentationDetents([.medium, .large])

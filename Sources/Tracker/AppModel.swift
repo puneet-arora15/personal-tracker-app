@@ -3,6 +3,11 @@ import Observation
 import TrackerCore
 import UIKit
 
+enum PlanRequest {
+    /// The server's planning prompt explains what this asks for.
+    static let behind = "I'm behind. Replan the rest of today from now."
+}
+
 struct DeepLink: Equatable { var date: String; var blockID: String? }
 
 enum Haptics {
@@ -65,6 +70,8 @@ final class AppModel {
     var banner: String?
     var deepLink: DeepLink?
     var showWhatNow = false
+    /// A message another screen wants sent to the Plan chat, about today.
+    var planRequest: String?
     /// The timer running on "What now?". Kept across launches.
     private(set) var focus: FocusTimer?
     var configured: Bool { api != nil }

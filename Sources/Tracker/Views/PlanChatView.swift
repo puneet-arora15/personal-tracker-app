@@ -82,7 +82,11 @@ struct PlanChatView: View {
                 }
             }
             .errorBanner()
-            .onAppear { if planDate.isEmpty { planDate = defaultDate } }
+            .onAppear {
+                if planDate.isEmpty { planDate = defaultDate }
+                sendRequest()
+            }
+            .onChange(of: model.planRequest) { _, _ in sendRequest() }
             .onDisappear { dictation.cancel() }
             .photosPicker(isPresented: $choosingPhoto, selection: $pickedItem, matching: .images)
             .onChange(of: pickedItem) { _, item in
@@ -268,6 +272,15 @@ struct PlanChatView: View {
             await dictation.finish()
             sendInput()
         }
+    }
+
+    /// Sends what another screen asked for, such as "I'm behind" on Today.
+    private func sendRequest() {
+        guard let text = model.planRequest else { return }
+        model.planRequest = nil
+        guard !sending else { return }
+        planDate = model.today
+        Task { await send(text) }
     }
 
     private func sendInput() {

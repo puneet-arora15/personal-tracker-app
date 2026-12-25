@@ -1,21 +1,32 @@
 import SwiftUI
 import TrackerCore
 
-/// Opens "What now?" from Today. While a timer runs it shows the time left instead.
-struct WhatNowButton: View {
+/// Under the Now card: "What now?" for one task to start, and "I'm behind" for a new plan for the rest of the day.
+/// While a timer runs it shows the time left instead.
+struct HelpButtons: View {
     @Environment(AppModel.self) private var model
 
+    private var hasTasks: Bool { !WhatNow.candidates(model.todos, sections: model.todoSections).isEmpty }
+
     var body: some View {
-        if model.focus != nil || !WhatNow.candidates(model.todos, sections: model.todoSections).isEmpty {
+        if let focus = model.focus {
             Button { model.showWhatNow = true } label: {
-                if let focus = model.focus {
-                    HStack {
-                        Image(systemName: "timer")
-                        Text(focus.title)
-                        FocusClock(focus: focus, now: Date())
-                    }
-                } else {
-                    Label("What now?", systemImage: "scope")
+                HStack {
+                    Image(systemName: "timer")
+                    Text(focus.title)
+                    FocusClock(focus: focus, now: Date())
+                }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        }
+        if model.supportsPlanChat || (hasTasks && model.focus == nil) {
+            HStack(spacing: 10) {
+                if hasTasks && model.focus == nil {
+                    Button { model.showWhatNow = true } label: { Label("What now?", systemImage: "scope") }
+                }
+                if model.supportsPlanChat {
+                    Button { model.planRequest = PlanRequest.behind } label: { Label("I'm behind", systemImage: "arrow.triangle.2.circlepath") }
+                        .accessibilityHint("Asks Claude for a new plan for the rest of today")
                 }
             }
             .buttonStyle(SecondaryButtonStyle())
@@ -66,7 +77,7 @@ struct WhatNowView: View {
             .navigationTitle("What now?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
-            .sheet(item: $editing) { TodoEditor(todo: $0) }
+            .sheet(item: $editing) { TodoEditor(todo: $0, breakDown: true) }
             .errorBanner()
         }
         .presentationBackground(Theme.bg)
