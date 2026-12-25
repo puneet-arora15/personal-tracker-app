@@ -250,6 +250,27 @@ final class ContractTests: XCTestCase {
         XCTAssertFalse(after.contains { $0.title == "Weekly walk" })
     }
 
+    func testBedtimeAndWakeUpMoveTheDayAndTheAlarm() async throws {
+        guard try await api.capabilities().has("sleep-ops") else { return }   // server predates bedtime changes
+        let date = "2027-06-07"   // a Monday no other test uses
+        let before = try await api.schedule(date: date)
+        func moved(_ title: String, _ time: String, _ end: String) throws -> PlanOp.BlockTime {
+            PlanOp.BlockTime(blockId: try XCTUnwrap(before.first { $0.title.hasPrefix(title) && !$0.isBookend }?.serverID), time: time, endTime: end)
+        }
+        let op = PlanOp(.setSleep, date: date, wakeTime: "05:30", bedtime: "22:30",
+                        blocks: [try moved("Morning Routine", "05:30", "05:50"), try moved("Dinner", "19:30", "20:30"), try moved("SnapSmart", "18:00", "19:30"),
+                                 try moved("Pre-Bed", "20:30", "21:30"), try moved("Wind Down", "21:30", "22:30")])
+        let r = try await api.planApply(PlanApplyRequest(ops: [op]))
+        XCTAssertEqual(r.failures, [])
+
+        let plan = DayPlan(date: date, blocks: try await api.schedule(date: date), calendar: london)
+        XCTAssertEqual(SleepPlan.wake(plan, settings: SleepSettings()), at(date, "05:30"))
+        XCTAssertEqual(SleepPlan.bedtime(plan, wake: nil, settings: SleepSettings()), at(date, "22:30"))
+
+        let refused = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.setSleep, date: date, wakeTime: "09:00")]))
+        XCTAssertTrue(try XCTUnwrap(refused.failures.first?.error).contains("must start at the wake-up time"))
+    }
+
     func testWrongKeyIsRejectedWithTheServersMessage() async throws {
         let bad = try XCTUnwrap(TrackerAPI(baseURL: api.baseURL.absoluteString, apiKey: "wrong"))
         do { _ = try await bad.todos(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .server("Unauthorized", status: 401)) }

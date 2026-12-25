@@ -8,6 +8,18 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
         case addTodo = "add_todo", updateTodo = "update_todo", completeTodo = "complete_todo", deleteTodo = "delete_todo"
         case addExercise = "add_exercise", updateExercise = "update_exercise", removeExercise = "remove_exercise"
         case addWeekly = "add_weekly_block", updateWeekly = "update_weekly_block", removeWeekly = "remove_weekly_block", resetWeekly = "reset_weekly_days"
+        case setSleep = "set_sleep", setWeeklySleep = "set_weekly_sleep"
+    }
+
+    /// A block's new times, as part of a bedtime or wake-up change.
+    public struct BlockTime: Codable, Hashable, Sendable {
+        public var blockId: Int?
+        public var blockKey: String?       // names the block in the repeating week, or on a day that isn't saved yet
+        public var time: String
+        public var endTime: String
+        public init(blockId: Int? = nil, blockKey: String? = nil, time: String, endTime: String) {
+            self.blockId = blockId; self.blockKey = blockKey; self.time = time; self.endTime = endTime
+        }
     }
 
     public var id = UUID()
@@ -40,26 +52,30 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
     // Repeating week ops: which weekdays ("mon"…"sun") and which block of the week.
     public var days: [String]?
     public var blockKey: String?
+    // Bedtime and wake-up ops, with the blocks that move to fit.
+    public var wakeTime: String?
+    public var bedtime: String?
+    public var blocks: [BlockTime]?
 
     enum CodingKeys: String, CodingKey {
         case op, summary, date, blockId, todoId, time, endTime, title, emoji, note, items, due, dueTime, priority, done, sectionId, resume
-        case gymKey, exerciseId, sets, reps, weight, unit, position, days, blockKey
+        case gymKey, exerciseId, sets, reps, weight, unit, position, days, blockKey, wakeTime, bedtime, blocks
     }
 
     public init(_ op: Kind, summary: String? = nil, date: String? = nil, blockId: Int? = nil, todoId: Int? = nil,
                 time: String? = nil, endTime: String? = nil, title: String? = nil, emoji: String? = nil, note: String? = nil,
                 items: [Item]? = nil, due: String? = nil, dueTime: String? = nil, priority: String? = nil, done: Bool? = nil, sectionId: Int? = nil, resume: Bool? = nil,
                 gymKey: String? = nil, exerciseId: String? = nil, sets: Int? = nil, reps: Int? = nil, weight: Double? = nil, unit: String? = nil,
-                days: [String]? = nil, blockKey: String? = nil) {
+                days: [String]? = nil, blockKey: String? = nil, wakeTime: String? = nil, bedtime: String? = nil, blocks: [BlockTime]? = nil) {
         self.op = op; self.summary = summary; self.date = date; self.blockId = blockId; self.todoId = todoId
         self.time = time; self.endTime = endTime; self.title = title; self.emoji = emoji; self.note = note
         self.items = items; self.due = due; self.dueTime = dueTime; self.priority = priority; self.done = done; self.sectionId = sectionId; self.resume = resume
         self.gymKey = gymKey; self.exerciseId = exerciseId; self.sets = sets; self.reps = reps; self.weight = weight; self.unit = unit
-        self.days = days; self.blockKey = blockKey
+        self.days = days; self.blockKey = blockKey; self.wakeTime = wakeTime; self.bedtime = bedtime; self.blocks = blocks
     }
 
     public var touchesSchedule: Bool {
-        switch op { case .addBlock, .updateBlock, .deleteBlock, .regenerateDay: return true; default: return false }
+        switch op { case .addBlock, .updateBlock, .deleteBlock, .regenerateDay, .setSleep: return true; default: return false }
     }
 
     public var touchesGymPlan: Bool {
@@ -68,7 +84,7 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
 
     /// Changes every coming week, so any loaded day may be out of date afterwards.
     public var touchesWeek: Bool {
-        switch op { case .addWeekly, .updateWeekly, .removeWeekly, .resetWeekly: return true; default: return false }
+        switch op { case .addWeekly, .updateWeekly, .removeWeekly, .resetWeekly, .setWeeklySleep: return true; default: return false }
     }
 
     public var touchesTodos: Bool { !touchesSchedule && !touchesGymPlan && !touchesWeek }
@@ -104,6 +120,9 @@ public struct PlanOp: Codable, Hashable, Identifiable, Sendable {
         case .updateWeekly: return "Every \(weekdays): change \(blockKey ?? "a block")"
         case .removeWeekly: return "Every \(weekdays): remove \(blockKey ?? "a block")"
         case .resetWeekly: return "Every \(weekdays): go back to the original plan"
+        case .setSleep, .setWeeklySleep:
+            let times = [wakeTime.map { "wake up at \(t($0))" }, bedtime.map { "in bed by \(t($0))" }].compactMap { $0 }.joined(separator: ", ")
+            return (op == .setWeeklySleep ? "Every \(weekdays): " : "Sleep: ") + times
         case .removeExercise: return "Remove an exercise from \(gymKey ?? "the gym plan")"
         }
     }
@@ -124,7 +143,7 @@ public struct PlanChatRequest: Codable, Sendable {
     public var timezone: String
     public var history: [PlanChatTurn]
     /// Kinds of op this app can read. The server never proposes one that isn't listed, because an unknown op fails the whole reply.
-    public var supports = ["gym-ops", "week-ops", "todo-sections"]
+    public var supports = ["gym-ops", "week-ops", "todo-sections", "sleep-ops"]
     public init(message: String, date: String, today: String, timezone: String, history: [PlanChatTurn] = []) {
         self.message = message; self.date = date; self.today = today; self.timezone = timezone; self.history = history
     }

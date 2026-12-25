@@ -47,6 +47,13 @@ final class SleepPlanTests: XCTestCase {
         XCTAssertEqual(SleepPlan.bedtime(p, wake: at(day(1), "06:30"), settings: settings), at(today, "22:30"))
     }
 
+    func testABedtimeTheUserChoseIsNotBroughtForward() {
+        var sleep = block(9, "24:00", "Sleep"); sleep.label = "12:00–6:30 AM"   // how the server writes midnight
+        sleep.tags = [Tag(t: "bedtime", tx: "BEDTIME SET BY YOU")]
+        let p = DayPlan(date: today, blocks: [sleep], calendar: london)
+        XCTAssertEqual(SleepPlan.bedtime(p, wake: at(day(1), "05:00"), settings: settings), at(today, "24:00"))
+    }
+
     func testBedtimeWithoutAUsableLabelIsMidnight() {
         XCTAssertEqual(SleepPlan.bedtime(plan(today, first: "7:00", bed: ""), wake: nil, settings: settings), at(today, "24:00"))
         XCTAssertNil(SleepPlan.bedtime(DayPlan(date: today, blocks: [block(1, "9:00", "Work")], calendar: london), wake: nil, settings: settings))

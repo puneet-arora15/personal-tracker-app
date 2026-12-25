@@ -31,6 +31,7 @@ struct PlanChatView: View {
         "Make today lighter — I'm tired",
         "Raise my lat pulldown by 2kg",
         "Every Tuesday, start dinner at 7:30pm",
+        "Get me to bed by 11 and up at 6 tomorrow",
         "Add 'call plumber' to my tasks for Friday",
     ]
 

@@ -33,7 +33,7 @@ struct SleepView: View {
                     }
                     Stepper("Sleep goal: \(goal)", value: $sleep.goalMinutes, in: 300...600, step: 15)
                 } header: { Text("Bedtime") } footer: {
-                    Text("Bedtime is the one in your schedule, or earlier when the next day starts too soon for your sleep goal. This reminder replaces the one for the Sleep block, and needs notifications to be on in Settings.")
+                    Text("To change bedtime or wake-up time, ask in the Plan tab, for example “bed by 11 and up at 6 from Monday”. It moves the rest of the day to fit, and the alarm and reminder follow.\nBedtime is the one in your schedule, or earlier when the next day starts too soon for your sleep goal. One you set in the Plan tab is kept as it is. This reminder replaces the one for the Sleep block, and needs notifications to be on in Settings.")
                 }
             }
             .listRowBackground(Theme.card)

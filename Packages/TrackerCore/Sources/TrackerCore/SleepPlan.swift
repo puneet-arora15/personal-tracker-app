@@ -12,6 +12,9 @@ public struct SleepSettings: Codable, Equatable, Sendable {
 
 /// When to wake up and go to bed, worked out from the schedule.
 public enum SleepPlan {
+    /// The server puts this tag on the Sleep block when the user sets a bedtime.
+    static let chosenTag = "bedtime"
+
     /// When to get up: the day's first block, less the lead. Nil when nothing starts before noon.
     public static func wake(_ plan: DayPlan, settings: SleepSettings) -> Date? {
         guard let first = plan.blocks.first(where: \.isScheduled), first.start.minutes < 12 * 60 else { return nil }
@@ -19,13 +22,13 @@ public enum SleepPlan {
     }
 
     /// The night at the end of [plan]'s day: the bedtime in the Sleep block's label, or earlier when the next
-    /// day starts too soon to leave the sleep goal. Nil when the day has no closing Sleep block.
+    /// day starts too soon to leave the sleep goal. A bedtime the user chose is kept as it is. Nil when the day has no closing Sleep block.
     public static func bedtime(_ plan: DayPlan, wake: Date?, settings: SleepSettings) -> Date? {
         guard let sleep = plan.blocks.last(where: \.isMidnightClose) else { return nil }
         // The block itself starts at 24:00; the real bedtime ("11:30 PM–6:30 AM") is only in its label.
         let label = TimeOfDay.parseLabel(sleep.label)?.start.minutes ?? 1440
         let usual = DateKey.instant(plan.date, minutes: label >= 18 * 60 ? label : 1440, calendar: plan.calendar)
-        guard let wake else { return usual }
+        guard let wake, !sleep.tags.contains(where: { $0.t == chosenTag }) else { return usual }
         return min(usual, wake.addingTimeInterval(-Double(settings.goalMinutes) * 60))
     }
 }
