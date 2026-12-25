@@ -75,6 +75,7 @@ final class AppModel {
 
     var today: String { DateKey.string(from: Date(), calendar: calendar) }
     var supportsPlanChat: Bool { capabilities?.has("plan-chat") ?? false }
+    var supportsPlanPhotos: Bool { supportsPlanChat && capabilities?.has(PlanPhoto.capability) == true }
     var supportsTodoSections: Bool { capabilities?.has("todo-sections") ?? false }
     var supportsReminderImport: Bool { capabilities?.has(ReminderImport.capability) ?? false }
     var supportsHealthData: Bool { capabilities?.has(HealthSync.capability) ?? false }
@@ -577,9 +578,10 @@ final class AppModel {
 
     // MARK: planning
 
-    func askPlanner(_ text: String, date: String, history: [PlanChatTurn]) async throws -> PlanChatResponse {
+    func askPlanner(_ text: String, photo: Data? = nil, date: String, history: [PlanChatTurn]) async throws -> PlanChatResponse {
         guard let api else { throw APIError.unreachable }
-        let req = PlanChatRequest(message: text, date: date, today: today, timezone: TimeZone.current.identifier, history: history)
+        var req = PlanChatRequest(message: text, date: date, today: today, timezone: TimeZone.current.identifier, history: history)
+        req.photo = photo
         return try await api.planChat(req)
     }
 
