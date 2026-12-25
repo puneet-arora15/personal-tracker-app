@@ -1,11 +1,14 @@
 version: 1
 # Change this to something unique to you: free Apple IDs need a bundle id nobody else has used.
+# Change the group in Support/*.entitlements to match.
 bundleID: com.puneet.tracker
 product: Tracker
 infoPath: Support/Tracker-Info.plist
+entitlementsPath: Support/Tracker.entitlements
 extensions:
   - product: TrackerWidget
     infoPath: Support/TrackerWidget-Info.plist
+    entitlementsPath: Support/TrackerWidget.entitlements
 
 # App icon (1024x1024 PNG)
 iconPath: Support/AppIcon.png

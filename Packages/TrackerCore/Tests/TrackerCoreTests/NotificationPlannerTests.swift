@@ -29,6 +29,12 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertEqual(sleep.first?.body, "Time for bed.")
     }
 
+    func testTheWidgetReplacesBlockHeadsUpsButNotBedtimeOrTheCheckIn() {
+        let n = NotificationPlanner.plan(days: [NotificationDay(plan: plan, checks: [:])], now: at(d, "06:00"), settings: settings, widgetShowsBlocks: true)
+        XCTAssertEqual(n.map(\.kind), [.dayReview, .blockStart])
+        XCTAssertEqual(n.last?.body, "Time for bed.")
+    }
+
     func testBigBlocksNotifyEvenWithNothingLeftToTick() {
         let items = [Item(id: "a", label: "A")]
         let p = DayPlan(date: d, blocks: [block(1, "09:00", "Short", items: items, end: "10:59"), block(2, "11:00", "Work", items: items, end: "13:00"),

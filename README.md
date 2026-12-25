@@ -28,9 +28,18 @@ Free Apple ID limits: the app stops launching after **7 days** (run `xtool dev` 
 
 The app talks to your tracker server's `/api` at `https://tracker.puneet.org.uk`, set by `AppModel.server`. The server makes every schedule change, so it needs `/api/plan/apply`; every server version you can sign in to has it. Settings → Server shows whether planning chat is set up.
 
+## Lock Screen widget
+
+Shows what's on now, when it ends, and what's next. To add it: touch and hold the Lock Screen → **Customise** → the area under the clock → **Tracker**. The wide one shows now and next; the one beside the date shows one line.
+
+- It moves from block to block by itself, with the app closed, for today and the next two days. Changes made elsewhere show after the app next opens or refreshes in the background. When those days run out without either, it says "Open the app to update".
+- Once it has drawn your schedule, it **replaces the block reminders**. Bedtime and the evening check-in still notify. Turn that off, or see whether the widget is working, in **More → Settings → Lock Screen widget**.
+- It gets the schedule through an App Group, which a free Apple ID can use. The first `xtool dev` with it can fail while registering the group, because released xtool versions (up to 1.26.0) register it for the app and the widget at the same time ([fixed after that](https://github.com/xtool-org/xtool/pull/551)). Run it again.
+- If you changed `bundleID` in `xtool.yml`, change the group in both `Support/*.entitlements` files to `group.` plus the same id.
+
 ## Dynamic Island and notifications — what to expect
 
-- **Notifications** are scheduled on the phone from your schedule: a heads-up before each block (lead time is configurable) listing what's left to tick, plus bedtime and an evening check-in. Blocks of two hours or more (work) and sleep always notify; shorter ones only when there is something to tick, unless you include them in Settings. They need no push server. Buttons: **Mark done** (ticks what's still open, shown when there is something to tick) and **Snooze 10 min**. They re-plan whenever you open the app or tick something, and in the background when iOS wakes the app (no sooner than hourly; iOS decides, and may not at all, for example after you swipe the app away or with Background App Refresh off). Settings shows the last background run. While the server can't be reached, reminders already planned stay.
+- **Notifications** are scheduled on the phone from your schedule: a heads-up before each block (lead time is configurable) listing what's left to tick, plus bedtime and an evening check-in. Blocks of two hours or more (work) and sleep always notify; shorter ones only when there is something to tick, unless you include them in Settings. The Lock Screen widget replaces the block ones once it works. They need no push server. Buttons: **Mark done** (ticks what's still open, shown when there is something to tick) and **Snooze 10 min**. They re-plan whenever you open the app or tick something, and in the background when iOS wakes the app (no sooner than hourly; iOS decides, and may not at all, for example after you swipe the app away or with Background App Refresh off). Settings shows the last background run. While the server can't be reached, reminders already planned stay.
 - **Live Activity** is only the gym **rest timer**: it appears when you confirm a set and counts down to the next one.
 - iOS only lets an app end a Live Activity while the app is running. If the phone is locked when a rest ends, the activity changes to "Rest over" and goes away the next time you open the app (or swipe it off).
 
@@ -57,9 +66,10 @@ Package.swift, xtool.yml, Support/*.plist     app + widget extension (xtool)
 Packages/TrackerCore/                          all the logic — pure Swift, tests run on Linux
   Models, DayPlan, ScheduleMath, PlanOp        reading a day, and the changes chat can propose
   APIClient                                    server client; the server applies every change
-  NotificationPlanner, RestState               what to notify / show, as plain testable data
+  NotificationPlanner, RestState,
+  WidgetSchedule                               what to notify / show, as plain testable data
 Sources/Tracker/                               SwiftUI app (AppModel, Services, Views)
-Sources/TrackerWidget/                         Live Activity / Dynamic Island UI
+Sources/TrackerWidget/                         Lock Screen widget and Live Activity / Dynamic Island UI
 docs/                                          BACKEND_AGENT_README.md (the server API)
 ```
 

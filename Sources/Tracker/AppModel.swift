@@ -33,6 +33,8 @@ final class AppModel {
     private(set) var signInNotice: String?
     var notificationSettings = NotificationSettings()
     var liveActivityEnabled = true
+    /// Skip block heads-ups while the Lock Screen widget is showing them.
+    private(set) var widgetReplacesReminders = true
     private(set) var reminderImportEnabled = false
     /// Why reminders are not being imported, shown under the switch.
     private(set) var reminderImportProblem: String?
@@ -114,6 +116,7 @@ final class AppModel {
         } catch {
             return   // offline, timed out or signed out: opening the app deals with it
         }
+        publishToWidget()
         await replanNotifications()
         BackgroundRefreshService.recordRun()
     }
@@ -150,6 +153,7 @@ final class AppModel {
         plans = [:]; days = [:]; todos = []; todoSections = []; weightHistory = []; badminton = [:]
         stopRest()
         NotificationService.shared.removeAll()
+        WidgetService.clear()
         await syncSystemSurfaces()
     }
 
@@ -541,7 +545,7 @@ final class AppModel {
         return results
     }
 
-    // MARK: notifications + Live Activity
+    // MARK: notifications, widget + Live Activity
 
     func scheduleSync() {
         syncTask?.cancel()
@@ -553,11 +557,19 @@ final class AppModel {
     }
 
     func syncSystemSurfaces() async {
+        publishToWidget()
         await replanNotifications()
         await syncLiveActivity()
     }
 
+    private func publishToWidget() {
+        if configured { WidgetService.publish(today: today, days: days.mapValues(\.blocks)) }
+    }
+
     private func replanNotifications() async {
+        // Only once the widget has really drawn the schedule, so a widget that doesn't work never silences reminders.
+        var widgetShowsBlocks = false
+        if widgetReplacesReminders { widgetShowsBlocks = await WidgetService.status() == .working }
         let now = Date()
         var nd: [NotificationDay] = []
         var unloaded: Set<String> = []
@@ -570,7 +582,7 @@ final class AppModel {
             }
         }
         if configured {
-            await NotificationService.shared.replan(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings), unloadedDays: unloaded)
+            await NotificationService.shared.replan(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings, widgetShowsBlocks: widgetShowsBlocks), unloadedDays: unloaded)
         }
     }
 
@@ -606,25 +618,35 @@ final class AppModel {
     private struct Stored: Codable {
         var notifications: NotificationSettings
         var liveActivity: Bool
-        var reminderImport: Bool?   // missing in settings saved by earlier versions
+        // Missing in settings saved by earlier versions.
+        var reminderImport: Bool?
+        var widgetReplacesReminders: Bool?
     }
 
     private func loadSettings() {
         if let data = UserDefaults.standard.data(forKey: "settings"), let s = try? JSONDecoder().decode(Stored.self, from: data) {
             notificationSettings = s.notifications; liveActivityEnabled = s.liveActivity
             reminderImportEnabled = s.reminderImport ?? false
+            widgetReplacesReminders = s.widgetReplacesReminders ?? true
         }
         SecretStore.deleteOldSharedKey()
         phoneKey = SecretStore.readPhoneKey() ?? ""
     }
 
     func persistSettings() {
-        let s = Stored(notifications: notificationSettings, liveActivity: liveActivityEnabled, reminderImport: reminderImportEnabled)
+        let s = Stored(notifications: notificationSettings, liveActivity: liveActivityEnabled, reminderImport: reminderImportEnabled,
+                       widgetReplacesReminders: widgetReplacesReminders)
         if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: "settings") }
     }
 
     func updateNotificationSettings(_ s: NotificationSettings) {
         notificationSettings = s
+        persistSettings()
+        scheduleSync()
+    }
+
+    func setWidgetReplacesReminders(_ on: Bool) {
+        widgetReplacesReminders = on
         persistSettings()
         scheduleSync()
     }
