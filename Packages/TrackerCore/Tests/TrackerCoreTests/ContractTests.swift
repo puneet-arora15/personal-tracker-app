@@ -177,6 +177,21 @@ final class ContractTests: XCTestCase {
         try await api.deleteTodoSection(id: home.id)
     }
 
+    func testPlanRulesRoundTrip() async throws {
+        guard try await api.capabilities().has(PlanRule.capability) else { return }   // server predates rules
+        let r = try await api.addPlanRule("Leave 90 minutes between a meal and the gym")
+        do { try await api.addPlanRule("leave 90 minutes between a meal and the GYM"); XCTFail("a repeated rule was accepted") }
+        catch { XCTAssertEqual(error.localizedDescription, "You already have that rule") }
+        try await api.updatePlanRule(id: r.id, text: "Leave 2 hours")
+        let applied = try await api.planApply(PlanApplyRequest(ops: [PlanOp(.addRule, text: "Getting to the gym takes 25 minutes")]))
+        XCTAssertEqual(applied.failures, [])
+        let all = try await api.planRules()
+        XCTAssertEqual(all.map(\.text), ["Leave 2 hours", "Getting to the gym takes 25 minutes"])
+        for r in all { try await api.deletePlanRule(id: r.id) }
+        let left = try await api.planRules()
+        XCTAssertEqual(left, [])
+    }
+
     func testReminderIsImportedOnce() async throws {
         guard try await api.capabilities().has(ReminderImport.capability) else { return }   // server predates imports
         let r = ImportableReminder(sharedID: "contract-\(UUID().uuidString)", localID: "local", title: "From Reminders", notes: "2 litres",

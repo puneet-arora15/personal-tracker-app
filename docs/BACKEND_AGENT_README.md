@@ -148,6 +148,8 @@ Sleep ops (capability `sleep-ops`, and `"sleep-ops"` in `supports`): `set_sleep 
 
 Repeating week ops (capability `week-ops`, and `"week-ops"` in `supports`): `add_weekly_block {days, time, endTime?, title, emoji?, note?}`, `update_weekly_block {days, blockKey, time?, endTime?, title?, emoji?, note?, gymKey?}`, `remove_weekly_block {days, blockKey}`, `reset_weekly_days {days}`. `days` is a list of `"mon"`…`"sun"`; `blockKey` names a block of the week (`gym`, `lunch`, `work-pm`, …) and comes from the server. They apply from today on, including to coming days that are already saved. A result can carry a `note` naming saved days that were left unchanged.
 
+Planning rule ops (capability `plan-rules`, and `"plan-rules"` in `supports`): `add_rule {text}`, `update_rule {ruleId, text}`, `delete_rule {ruleId}`. The app also edits them directly: `GET/POST /api/plan-rules` `{text}`, `PATCH/DELETE /api/plan-rules/:id`. At most 30 rules of 300 characters, unique ignoring case. The server puts every rule in the planning chat's prompt; nothing else enforces them.
+
 ---
 
 ## 4. `POST /api/plan/apply` (P0)
