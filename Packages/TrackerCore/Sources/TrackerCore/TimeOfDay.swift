@@ -14,6 +14,11 @@ public struct TimeOfDay: Hashable, Comparable, Sendable, Codable {
         self.minutes = h * 60 + m
     }
 
+    /// The wall-clock time of [date].
+    public init(date: Date, calendar: Calendar = .current) {
+        self.init(minutes: calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date))
+    }
+
     public init(from decoder: Decoder) throws {
         let s = try decoder.singleValueContainer().decode(String.self)
         guard let t = TimeOfDay(s) else {

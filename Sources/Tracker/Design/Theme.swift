@@ -282,7 +282,4 @@ extension View {
 extension TimeOfDay {
     /// A Date today carrying this time, for DatePicker bindings.
     func asDate(on key: String, calendar: Calendar = .current) -> Date { DateKey.instant(key, minutes: minutes, calendar: calendar) }
-    init(date: Date, calendar: Calendar = .current) {
-        self.init(minutes: calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date))
-    }
 }

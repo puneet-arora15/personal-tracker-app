@@ -33,6 +33,10 @@ final class AppModel {
     private(set) var signInNotice: String?
     var notificationSettings = NotificationSettings()
     var liveActivityEnabled = true
+    private(set) var sleepSettings = SleepSettings()
+    /// The next alarm iOS is holding, read back from iOS.
+    private(set) var nextWakeAlarm: Date?
+    private(set) var wakeAlarmProblem: String?
     /// Skip block heads-ups while the Lock Screen widget is showing them.
     private(set) var widgetReplacesReminders = true
     private(set) var reminderImportEnabled = false
@@ -123,6 +127,7 @@ final class AppModel {
         }
         publishToWidget()
         await replanNotifications()
+        await syncWakeAlarms()
         BackgroundRefreshService.recordRun()
     }
 
@@ -613,7 +618,21 @@ final class AppModel {
     func syncSystemSurfaces() async {
         publishToWidget()
         await replanNotifications()
+        await syncWakeAlarms()
         await syncLiveActivity()
+    }
+
+    /// Signed out, there is no schedule to follow, so there are no alarms.
+    private func syncWakeAlarms() async {
+        var settings = sleepSettings
+        if !configured { settings.alarm = false }
+        let calendar = self.calendar, today = self.today
+        let plans = (0...WakeAlarmPlanner.daysAhead).compactMap { plan(for: DateKey.adding(days: $0, to: today, calendar: calendar)) }
+        let state = await WakeAlarmService.shared.sync { existing in
+            WakeAlarmPlanner.changes(existing: existing, plans: plans, today: today, now: Date(), settings: settings, calendar: calendar)
+        }
+        nextWakeAlarm = state.next
+        wakeAlarmProblem = settings.alarm ? state.problem : nil
     }
 
     private func publishToWidget() {
@@ -636,7 +655,8 @@ final class AppModel {
             }
         }
         if configured {
-            await NotificationService.shared.replan(with: NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings, widgetShowsBlocks: widgetShowsBlocks), unloadedDays: unloaded)
+            let planned = NotificationPlanner.plan(days: nd, now: now, settings: notificationSettings, widgetShowsBlocks: widgetShowsBlocks, sleep: sleepSettings)
+            await NotificationService.shared.replan(with: planned, unloadedDays: unloaded)
         }
     }
 
@@ -652,7 +672,7 @@ final class AppModel {
         if (error as? APIError)?.isUnauthorized == true {
             // Several requests can fail together; only the first still finds a sign-in to end.
             guard configured else { return }
-            Task { await forgetPhoneKey(notice: "You were signed out. Please sign in again.") }
+            Task { await forgetPhoneKey(notice: "You were signed out. Please sign in again." + (sleepSettings.alarm ? " Your wake-up alarm is off until you do." : "")) }
             return
         }
         show(error.localizedDescription)
@@ -676,6 +696,7 @@ final class AppModel {
         var reminderImport: Bool?
         var healthSync: Bool?
         var widgetReplacesReminders: Bool?
+        var sleep: SleepSettings?
     }
 
     private func loadSettings() {
@@ -683,6 +704,7 @@ final class AppModel {
             notificationSettings = s.notifications; liveActivityEnabled = s.liveActivity
             reminderImportEnabled = s.reminderImport ?? false
             healthSyncEnabled = s.healthSync ?? false
+            sleepSettings = s.sleep ?? SleepSettings()
             widgetReplacesReminders = s.widgetReplacesReminders ?? true
         }
         SecretStore.deleteOldSharedKey()
@@ -691,7 +713,7 @@ final class AppModel {
 
     func persistSettings() {
         let s = Stored(notifications: notificationSettings, liveActivity: liveActivityEnabled, reminderImport: reminderImportEnabled,
-                       healthSync: healthSyncEnabled, widgetReplacesReminders: widgetReplacesReminders)
+                       healthSync: healthSyncEnabled, widgetReplacesReminders: widgetReplacesReminders, sleep: sleepSettings)
         if let data = try? JSONEncoder().encode(s) { UserDefaults.standard.set(data, forKey: "settings") }
     }
 
@@ -701,10 +723,29 @@ final class AppModel {
         scheduleSync()
     }
 
+    /// Changes everything but the alarm switch, which needs permission first: see `setWakeAlarm`.
+    func updateSleepSettings(_ s: SleepSettings) {
+        let alarm = sleepSettings.alarm
+        sleepSettings = s
+        sleepSettings.alarm = alarm
+        persistSettings()
+        scheduleSync()
+    }
+
     func setWidgetReplacesReminders(_ on: Bool) {
         widgetReplacesReminders = on
         persistSettings()
         scheduleSync()
+    }
+
+    func setWakeAlarm(_ on: Bool) async {
+        if on, let refusal = await WakeAlarmService.shared.requestPermission() {
+            wakeAlarmProblem = refusal
+            return
+        }
+        sleepSettings.alarm = on
+        persistSettings()
+        await syncWakeAlarms()
     }
 
     func setLiveActivity(_ on: Bool) {

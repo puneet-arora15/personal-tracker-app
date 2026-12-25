@@ -49,6 +49,17 @@ Shows what's on now, when it ends, and what's next. To add it: touch and hold th
 - **Live Activity** is only the gym **rest timer**: it appears when you confirm a set and counts down to the next one.
 - iOS only lets an app end a Live Activity while the app is running. If the phone is locked when a rest ends, the activity changes to "Rest over" and goes away the next time you open the app (or swipe it off).
 
+## Bedtime and wake-up alarm
+
+**More → Bedtime and alarm**. Apps can't change Apple's Sleep Schedule, so the tracker runs its own:
+
+- **Wake-up alarm** (iOS 26, off until you turn it on): rings for the first block of each day, through silent mode and Focus, and moves when the plan changes. There is no snooze, and no alarm on a day when nothing starts before noon. Turn off the alarm in Apple's Sleep Schedule so you don't get two.
+- **Wind-down reminder**: a notification before bedtime, 30 minutes unless you change it. Bedtime is the one in the schedule, or earlier when the next day starts too soon for your sleep goal.
+
+The app sets alarms for today and the next seven days each time it refreshes. Days it hasn't loaded yet get your usual time. If the app isn't opened for a week, which includes a free Apple ID install that has expired, the alarms run out.
+
+The alarm needs no special entitlement, only your permission, so Sideloadly's normal mode should be enough. **Test the alarm** on that screen checks it. This has not been confirmed on a phone yet.
+
 ## Adding to-dos with Siri
 
 1. In Apple's Reminders app, make a list called **To Do** and, if you like, one called **Groceries**. Other spellings work too, such as "Todo" and "Grocery list".
@@ -74,6 +85,7 @@ Packages/TrackerCore/                          all the logic — pure Swift, tes
   APIClient                                    server client; the server applies every change
   NotificationPlanner, RestState,
   WidgetSchedule                               what to notify / show, as plain testable data
+  SleepPlan                                    wake-up time, bedtime and which alarms to set
 Sources/Tracker/                               SwiftUI app (AppModel, Services, Views)
 Sources/TrackerWidget/                         Lock Screen widget and Live Activity / Dynamic Island UI
 docs/                                          BACKEND_AGENT_README.md (the server API)
