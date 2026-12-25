@@ -86,12 +86,7 @@ final class WidgetScheduleTests: XCTestCase {
 
     // MARK: sharing with the widget
 
-    func testAppAndWidgetAgreeOnTheGroupXtoolSigned() {
-        XCTAssertEqual(WidgetStore.groupID(bundleID: "XTL-1A2B3C4D.com.puneet.tracker"), "group.XTL-1A2B3C4D.com.puneet.tracker")
-        XCTAssertEqual(WidgetStore.groupID(bundleID: "XTL-1A2B3C4D.com.puneet.tracker.TrackerWidget"), "group.XTL-1A2B3C4D.com.puneet.tracker")
-    }
-
-    func testReadsTheGroupFromTheSigningProfile() {
+    func testReadsWhatTheSigningProfileAllows() {
         func profile(_ entitlements: String) -> Data {
             Data([0x30, 0x82, 0xFF, 0x00]) + Data("""
             <?xml version="1.0" encoding="UTF-8"?>
@@ -99,16 +94,22 @@ final class WidgetScheduleTests: XCTestCase {
             """.utf8) + Data([0xA0, 0x82, 0xFE])
         }
         let group = "<key>com.apple.security.application-groups</key><array><string>group.XTL-9.com.puneet.tracker</string></array>"
-        XCTAssertEqual(WidgetStore.groups(inProfile: profile(group)), ["group.XTL-9.com.puneet.tracker"])
-        XCTAssertEqual(WidgetStore.groups(inProfile: profile("<key>get-task-allow</key><true/>")), [])
-        XCTAssertEqual(WidgetStore.groups(inProfile: Data([1, 2, 3])), [])
+        XCTAssertEqual(SigningProfile(profile(group)).appGroups, ["group.XTL-9.com.puneet.tracker"])
+        XCTAssertNil(SigningProfile(profile(group)).sharedKeychainGroup)
+        XCTAssertEqual(SigningProfile(Data([1, 2, 3])).appGroups, [])
+
+        func keychain(_ name: String) -> String? {
+            SigningProfile(profile("<key>keychain-access-groups</key><array><string>\(name)</string></array>")).sharedKeychainGroup
+        }
+        XCTAssertEqual(keychain("AB12CD34EF.*"), "AB12CD34EF.tracker.widget")
+        XCTAssertNil(keychain("AB12CD34EF.com.puneet.tracker"), "the app's own group is not one the widget can open")
     }
 
     func testStoreReportsOnlyRealChangesAndForgetsOnSignOut() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let store = WidgetStore(folder: folder)
+        let store = WidgetStore(FolderStorage(folder: folder))
         XCTAssertNil(store.read())
         XCTAssertTrue(store.write(schedule(d1)))
         XCTAssertFalse(store.write(schedule(d1)), "unchanged: no reload")

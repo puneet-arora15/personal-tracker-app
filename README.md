@@ -35,8 +35,7 @@ Shows what's on now, when it ends, and what's next. To add it: touch and hold th
 - It moves from block to block by itself, with the app closed, for today and the next two days. Changes made elsewhere show after the app next opens or refreshes in the background. When those days run out without either, it says "Open the app to update".
 - Once it has drawn your schedule, it **replaces the block reminders**. Bedtime and the evening check-in still notify. Turn that off, or see whether the widget is working, in **More → Settings → Lock Screen widget**.
 - It gets the schedule through an App Group, which needs **xtool 1.25.0 or newer** (`xtool --version`) with a free Apple ID. Older versions leave the group out without an error, and Settings then says "Can't share the schedule". **Diagnose Live Activity**, in the same settings, shows which group the app was signed with. The first `xtool dev` with it can fail while registering the group, because released xtool versions (up to 1.26.0) register it for the app and the widget at the same time ([fixed after that](https://github.com/xtool-org/xtool/pull/551)). Run it again.
-- **Sideloadly must not re-sign it.** With a free Apple ID it is reported to leave App Groups out, so the widget can't work. Install with `xtool dev`, or sign with `xtool dev build --sign --ipa` and install `xtool/Tracker.ipa` in Sideloadly with Signing Mode set to Normal Install.
-- If you changed `bundleID` in `xtool.yml`, change the group in both `Support/*.entitlements` files to `group.` plus the same id.
+- **Sideloadly** is reported to leave App Groups out with a free Apple ID. The app then tries to share the schedule through the Keychain, if the signing allows it. If Settings still says "Can't share the schedule", install with `xtool dev`.
 
 ## Dynamic Island and notifications — what to expect
 

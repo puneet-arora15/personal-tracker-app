@@ -15,7 +15,7 @@ Native SwiftUI rewrite of the tracker app. Server = the `personal-tracker` repo 
 - Times are wall-clock via `DateKey.instant` (never add minutes to midnight: DST).
 - Reps are whole 0–99, weight ≤ 99.99 (`InputRules`); the server rejects more.
 - Sign-in: `SignIn.swift` calls Firebase's REST API (no SDK), then `POST /api/session` swaps the ID token for this phone's own `trk_` key. A 401 signs the app out. There is no pasted-key option, and the server address is fixed in `AppModel.server`. Never store the phone key outside the Keychain.
-- The app shares the schedule with the widget through an App Group (`WidgetStore`). xtool renames the group when signing, so `WidgetStore.shared` reads the name from the signing profile; never use the name in `Support/*.entitlements`. A free Apple ID allows one group per app.
+- The app shares the schedule with the widget through an App Group, or a team-wide Keychain group when the signer left App Groups out (`WidgetStore.shared`). Signing tools rename groups, so names come from the signing profile, never from `Support/*.entitlements`. A free Apple ID allows one group per app.
 
 ## xtool workaround (do not remove)
 `Package.swift` adds `-u _main` to the `TrackerWidget` linker settings because xtool's `-e _NSExtensionMain` otherwise lets the linker strip the whole widget (xtool-org/xtool#313) → blank Dynamic Island. Diagnose Live Activity reports the extension's binary size to catch a regression.
