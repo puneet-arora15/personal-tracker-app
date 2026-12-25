@@ -298,7 +298,9 @@ final class ContractTests: XCTestCase {
 
     func testPlanChatAnswersOrSaysItIsNotSetUp() async throws {
         do {
-            let r = try await api.planChat(PlanChatRequest(message: "hello", date: day, today: day, timezone: "UTC"))
+            var request = PlanChatRequest(message: "hello", date: day, today: day, timezone: "UTC")
+            request.photo = Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data(count: 300_000)   // the size of a real photo
+            let r = try await api.planChat(request)
             XCTAssertNotNil(r.reply)
         } catch APIError.server(_, status: 503) {
             // this server has no Claude login or key

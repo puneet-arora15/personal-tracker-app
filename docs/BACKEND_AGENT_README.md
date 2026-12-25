@@ -56,7 +56,7 @@ Facts about real data that the rules below depend on (verified against a live da
 { "version": 1, "features": ["plan-chat", "plan-apply", "block-end-times"] }
 ```
 
-The app reads `plan-chat` and `todo-sections`. Only list a feature when it is fully working.
+The app reads `plan-chat`, `plan-photos` and `todo-sections`. Only list a feature when it is fully working.
 
 ---
 
@@ -180,6 +180,8 @@ Request:
   "history": [ {"role":"user","text":"…"}, {"role":"assistant","text":"…"} ] }
 ```
 `date` is the day the user is looking at ("planning Tomorrow"). Resolve relative dates ("Friday") against `today` in `timezone`.
+
+Optional `photo` (capability `plan-photos`): a base64 JPEG of a written plan. Claude reads it with the message, lists what it read in `reply`, and the server doesn't keep it.
 
 Response:
 ```json

@@ -151,6 +151,8 @@ public struct PlanChatTurn: Codable, Hashable, Sendable {
 
 public struct PlanChatRequest: Codable, Sendable {
     public var message: String
+    /// A JPEG for Claude to read, for servers with `PlanPhoto.capability`.
+    public var photo: Data?
     public var date: String            // the day being looked at
     public var today: String
     public var timezone: String

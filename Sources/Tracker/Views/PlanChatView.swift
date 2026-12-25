@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import TrackerCore
 
@@ -7,6 +8,7 @@ struct ChatMessage: Identifiable, Equatable {
     let id = UUID()
     var role: Role
     var text: String
+    var photo: UIImage?
     var ops: [PlanOp] = []
     var proposalId: String?
     var outcome: Outcome = .pending
@@ -15,6 +17,8 @@ struct ChatMessage: Identifiable, Equatable {
 /// Talk to Claude about the plan: "move the gym to 6pm tomorrow", "free up the afternoon".
 /// Claude replies with a list of changes; nothing happens until you tap Apply.
 struct PlanChatView: View {
+    private struct AttachedPhoto { let data: Data; let image: UIImage }
+
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var messages: [ChatMessage] = []
@@ -22,6 +26,10 @@ struct PlanChatView: View {
     @State private var sending = false
     @State private var planDate = ""
     @State private var dictation = DictationService()
+    @State private var photo: AttachedPhoto?
+    @State private var takingPhoto = false
+    @State private var choosingPhoto = false
+    @State private var pickedItem: PhotosPickerItem?
     @FocusState private var focused: Bool
 
     private let suggestions = [
@@ -76,6 +84,19 @@ struct PlanChatView: View {
             .errorBanner()
             .onAppear { if planDate.isEmpty { planDate = defaultDate } }
             .onDisappear { dictation.cancel() }
+            .photosPicker(isPresented: $choosingPhoto, selection: $pickedItem, matching: .images)
+            .onChange(of: pickedItem) { _, item in
+                guard let item else { return }
+                pickedItem = nil   // so the same photo can be picked again
+                Task { await attach(item) }
+            }
+            .fullScreenCover(isPresented: $takingPhoto) {
+                CameraView { image in
+                    takingPhoto = false
+                    if let image { Task { await attach(image) } }
+                }
+                .ignoresSafeArea()
+            }
             .onChange(of: scenePhase) { _, phase in if phase == .background { dictation.cancel() } }
         }
     }
@@ -120,6 +141,10 @@ struct PlanChatView: View {
                 .font(.subheadline).foregroundStyle(Theme.dim)
             Label("Tap the microphone and say everything you need to do. Each thing becomes its own task.", systemImage: "mic.fill")
                 .font(.subheadline).foregroundStyle(Theme.dim)
+            if model.supportsPlanPhotos {
+                Label("Wrote your day in a notebook? Tap the camera and send a photo of the page.", systemImage: "camera.fill")
+                    .font(.subheadline).foregroundStyle(Theme.dim)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "Try asking").padding(.top, 8)
                 ForEach(suggestions + (model.supportsPlanRules ? [ruleSuggestion] : []), id: \.self) { s in
@@ -145,10 +170,47 @@ struct PlanChatView: View {
     }
 
     private var dictating: Bool { dictation.state != .idle }
-    private var canSend: Bool { !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending && dictation.state != .finishing }
+    private var canSend: Bool { PlanPhoto.message(typed: input, hasPhoto: photo != nil) != nil && !sending && dictation.state != .finishing }
 
     private var composer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let photo { attachment(photo) }
+            inputRow
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Theme.bg)
+    }
+
+    private func attachment(_ photo: AttachedPhoto) -> some View {
+        HStack(spacing: 10) {
+            Image(uiImage: photo.image).resizable().scaledToFill()
+                .frame(width: 52, height: 64).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityLabel("Attached photo")
+            Text("Tap send, or add a note first. The photo goes to Claude.").font(.footnote).foregroundStyle(Theme.dim)
+            Spacer(minLength: 0)
+            Button { self.photo = nil } label: {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 24)).foregroundStyle(Theme.dim).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Remove photo")
+        }
+    }
+
+    private var photoMenu: some View {
+        Menu {
+            if CameraView.isAvailable {
+                Button { focused = false; takingPhoto = true } label: { Label("Take a photo", systemImage: "camera") }
+            }
+            Button { focused = false; choosingPhoto = true } label: { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
+        } label: {
+            Image(systemName: "camera.circle.fill").font(.system(size: 38)).foregroundStyle(Color.primary)
+        }
+        .disabled(sending || dictating)
+        .accessibilityLabel("Add a photo of your schedule")
+    }
+
+    private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 10) {
+            if model.supportsPlanPhotos { photoMenu }
             TextField(dictation.state == .listening ? "Listening…" : "Ask for a change…", text: $input, axis: .vertical)
                 .lineLimit(1...5).focused($focused)
                 .disabled(dictating)
@@ -168,11 +230,26 @@ struct PlanChatView: View {
             .disabled(!canSend)
             .accessibilityLabel("Send")
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(Theme.bg)
     }
 
     // MARK: actions
+
+    private func attach(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+            messages.append(ChatMessage(role: .notice, text: "Couldn't open that photo."))
+            return
+        }
+        await attach(image)
+    }
+
+    private func attach(_ image: UIImage) async {
+        let data = await Task.detached { image.planPhoto() }.value
+        guard let data, let small = UIImage(data: data) else {
+            messages.append(ChatMessage(role: .notice, text: "Couldn't use that photo."))
+            return
+        }
+        photo = AttachedPhoto(data: data, image: small)
+    }
 
     private func toggleDictation() {
         if dictation.state == .listening { Task { await dictation.finish() } }
@@ -194,23 +271,25 @@ struct PlanChatView: View {
     }
 
     private func sendInput() {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !sending else { return }
+        guard !sending, let text = PlanPhoto.message(typed: input, hasPhoto: photo != nil) else { return }
+        let sent = photo
         input = ""
+        photo = nil
         focused = false
-        Task { await send(text) }
+        Task { await send(text, photo: sent) }
     }
 
-    private func send(_ text: String) async {
+    private func send(_ text: String, photo sent: AttachedPhoto? = nil) async {
         let history = messages.filter { $0.role != .notice }.suffix(8).map { PlanChatTurn(role: $0.role == .user ? "user" : "assistant", text: $0.text) }
-        messages.append(ChatMessage(role: .user, text: text))
+        messages.append(ChatMessage(role: .user, text: text, photo: sent?.image))
         sending = true
         defer { sending = false }
         do {
-            let r = try await model.askPlanner(text, date: planDate.isEmpty ? model.today : planDate, history: history)
+            let r = try await model.askPlanner(text, photo: sent?.data, date: planDate.isEmpty ? model.today : planDate, history: history)
             messages.append(ChatMessage(role: .assistant, text: r.reply, ops: r.ops, proposalId: r.proposalId))
         } catch {
             messages.append(ChatMessage(role: .notice, text: error.localizedDescription))
+            if photo == nil { photo = sent }   // back in the box, ready to send again
         }
     }
 
@@ -235,8 +314,15 @@ struct MessageView: View {
         switch message.role {
         case .user:
             HStack { Spacer(minLength: 40)
-                Text(message.text).padding(.horizontal, 14).padding(.vertical, 10)
-                    .foregroundStyle(.black).background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let photo = message.photo {
+                        Image(uiImage: photo).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 260)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .accessibilityLabel("Your photo")
+                    }
+                    Text(message.text).padding(.horizontal, 14).padding(.vertical, 10)
+                        .foregroundStyle(.black).background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
             }
         case .notice:
             Label(message.text, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Theme.amber)
