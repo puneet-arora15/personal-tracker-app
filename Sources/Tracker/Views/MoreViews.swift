@@ -214,7 +214,11 @@ struct SettingsView: View {
             Toggle("Copy from Apple Health", isOn: Binding(get: { model.healthSyncEnabled }, set: { on in Task { await model.setHealthSync(on) } }))
                 .disabled(!model.supportsHealthData)
             if let problem = model.healthSyncProblem { Text(problem).font(.caption).foregroundStyle(Theme.amber) }
-            if let last = model.lastHealthSync { LabeledContent("Last copied") { Text(model.healthSyncing ? "Copying…" : last) } }
+            if model.healthSyncing {
+                LabeledContent("Last copied") { Text("Copying…") }
+            } else if let last = model.lastHealthCopy {
+                LabeledContent("Last copied") { Text(last.formatted(date: .abbreviated, time: .shortened)) }
+            }
             if model.supportsHealthData {
                 ActionRow(title: "Erase health data from the server", role: .destructive) { confirmEraseHealth = true; return nil }
             }
