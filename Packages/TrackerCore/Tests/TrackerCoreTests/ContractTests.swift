@@ -86,6 +86,8 @@ final class ContractTests: XCTestCase {
         blocks = try await serverDay()
         assertConsistent(blocks)
         XCTAssertEqual(blocks.first { $0.isGym }?.time, "17:00")
+        XCTAssertEqual(blocks.last { $0.title == "Work (cont.)" }?.label, "5:45–6:00 PM", "work goes on after the gym")
+        XCTAssertTrue(DayPlan(date: day, blocks: blocks, calendar: london).freeSlots.contains { $0.start.hhmm == "06:50" }, "the gym's old time")
 
         // 3. drop lunch, then reading the day back gives a plan the app can run
         let lunch = try XCTUnwrap(blocks.first { $0.title == "Lunch" })

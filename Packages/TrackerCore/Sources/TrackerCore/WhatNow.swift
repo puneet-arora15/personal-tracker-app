@@ -12,6 +12,11 @@ public enum WhatNow {
     /// Then: due by today, high priority, due within a week, the rest, low priority. Groceries are never picked.
     public static func pick(from todos: [Todo], sections: [TodoSection] = [], today: String, freeMinutes: Int?,
                             skipped: Set<Int> = [], calendar: Calendar = .current) -> Todo? {
+        ranked(todos, sections: sections, today: today, freeMinutes: freeMinutes, calendar: calendar).first { !skipped.contains($0.id) }
+    }
+
+    /// Every candidate, in the order `pick` would offer them.
+    static func ranked(_ todos: [Todo], sections: [TodoSection], today: String, freeMinutes: Int?, calendar: Calendar) -> [Todo] {
         let weekAhead = DateKey.adding(days: 7, to: today, calendar: calendar)
         func urgency(_ t: Todo) -> Int {
             if let due = t.due, due <= today { return 0 }
@@ -24,11 +29,10 @@ public enum WhatNow {
             return needed <= free
         }
         func rank(_ t: Todo) -> (Int, Int, Int) { (fits(t) ? 0 : 1, urgency(t), t.priority == "high" ? 0 : 1) }
-        let candidates = candidates(todos, sections: sections).filter { !skipped.contains($0.id) }
-        return TodoGroup.byDue(candidates).enumerated().min { a, b in
+        return TodoGroup.byDue(candidates(todos, sections: sections)).enumerated().sorted { a, b in
             let (x, y) = (rank(a.element), rank(b.element))
             return x == y ? a.offset < b.offset : x < y
-        }?.element
+        }.map(\.element)
     }
 
     /// Every task "What now?" may show.

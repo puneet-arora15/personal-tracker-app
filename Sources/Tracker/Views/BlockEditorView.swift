@@ -5,12 +5,13 @@ import TrackerCore
 struct EditableItem: Identifiable { var id = UUID(); var item: Item }
 
 enum EditorTarget: Identifiable {
-    case new(date: String)
+    /// [slot] is the free time to fill, when the user tapped one
+    case new(date: String, slot: FreeSlot? = nil)
     case edit(date: String, block: Block)
 
     var id: String {
         switch self {
-        case .new(let d): return "new-\(d)"
+        case .new(let d, _): return "new-\(d)"
         case .edit(let d, let b): return "edit-\(d)-\(b.id)"
         }
     }
@@ -34,7 +35,7 @@ struct BlockEditorView: View {
     @State private var error: String?
     @State private var confirmDelete = false
 
-    private var date: String { switch target { case .new(let d): return d; case .edit(let d, _): return d } }
+    private var date: String { switch target { case .new(let d, _): return d; case .edit(let d, _): return d } }
     private var original: Block? { if case .edit(_, let b) = target { return b } else { return nil } }
 
     var body: some View {
@@ -92,6 +93,10 @@ struct BlockEditorView: View {
                 end = TimeOfDay(minutes: e).asDate(on: date)
             }
             hasEnd = false
+        } else if case .new(_, let slot?) = target {
+            start = slot.start.asDate(on: date)
+            end = TimeOfDay(minutes: min(slot.end.minutes, 24 * 60 - 1)).asDate(on: date)   // the picker has no 24:00
+            hasEnd = true
         } else {
             let now = Date()
             let base = date == model.today ? now.addingTimeInterval(15 * 60) : TimeOfDay(minutes: 9 * 60).asDate(on: date)
