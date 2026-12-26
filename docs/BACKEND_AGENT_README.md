@@ -118,9 +118,10 @@ All block ops carry `date`. Every op is applied independently (a failing op does
 - Items with empty `id` get a generated unique id (`"x"` + 8 hex chars).
 - Relabel the host (its end is now the new block's start).
 
-**`update_block`** `{date, blockId, time?, endTime?, title?, emoji?, note?, items?}`
+**`update_block`** `{date, blockId, time?, endTime?, title?, emoji?, note?, items?, resume?}`
 - Only the given fields change. `endTime: ""` clears an explicit end.
 - If `time` changes (and no `endTime` is given) the block **keeps its length**: new end = new start + old effective length (capped at 24:00). It must not collide with another real block's start.
+- If `time` changes, the **resume rule** of `add_block` applies here too, so moving lunch into Work doesn't end Work early. A repeating-week move saved before this rule existed keeps its old effect.
 - Re-sort; recompute ends.
 
 **`delete_block`** `{date, blockId}` — removes the block. **Neighbours are not stretched** (free time is left behind). Protected blocks → error.
@@ -201,7 +202,7 @@ Response:
   - *Read tools* (no side effects): `get_schedule(date)` → the day's blocks incl. ids; `list_todos(status)`; `get_week_config(weekStart)`. Let the model call them as needed (cap at ~6 calls).
   - *Final tool* `propose_changes({reply, ops})` — force it for the last turn (`tool_choice`), so output is structured, never free text parsed with regex.
 - **Validate before returning.** Run the ops through the §3 editor in dry-run on the real day(s) (sequentially, each op against the state left by the previous). If any op fails, send the error text back to the model as a tool result and let it correct (max 2 retries); never return an op that would fail. Drop `summary`-less ops by generating a summary yourself.
-- **System prompt must say:** block ids may only come from `get_schedule`; every block op needs `date`; use `resume` semantics (don't hand-create continuation blocks unless asked); never touch Sleep; gaps are fine; keep ops minimal (≤ 30); prefer moving/adding over regenerating; ask a clarifying question (empty `ops`) when the request is ambiguous; user context — this is a personal gym/health/productivity tracker. The user's routine, health constraints and preferences are in the **private** `personal-tracker/CLAUDE.md`: load that file as context for the planning model at runtime. Do not copy any of it into this (public) repo or into test fixtures.
+- **System prompt must say:** block ids may only come from `get_schedule`; every block op needs `date`; use `resume` semantics (don't hand-create continuation blocks unless asked); never touch Sleep; gaps are fine, the app shows them as free time; keep ops minimal (≤ 30); prefer moving/adding over regenerating; ask a clarifying question (empty `ops`) when the request is ambiguous; user context — this is a personal gym/health/productivity tracker. The user's routine, health constraints and preferences are in the **private** `personal-tracker/CLAUDE.md`: load that file as context for the planning model at runtime. Do not copy any of it into this (public) repo or into test fixtures.
 - **Cost and abuse controls:** `max_tokens` ≈ 1500; cap history at 8 turns; simple per-key rate limit (e.g. 30 requests/hour) → HTTP 429 `{error}`; log token usage.
 - No `ANTHROPIC_API_KEY` → 503 `{"error":"ANTHROPIC_API_KEY not set"}` (same as `/api/chat`). Do **not** advertise `plan-chat` in capabilities in that case.
 

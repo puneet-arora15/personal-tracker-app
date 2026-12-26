@@ -5,6 +5,7 @@ struct TodayView: View {
     @Environment(AppModel.self) private var model
     @State private var openBlock: BlockRef?
     @State private var editor: EditorTarget?
+    @State private var freeSlot: FreeSlot?
     @State private var showWeight = false
     @State private var showCatchUp = false
     @AppStorage("catchUpOffered") private var catchUpOffered = ""
@@ -32,7 +33,8 @@ struct TodayView: View {
                                 }
                                 SummaryCard(showWeight: $showWeight)
                                 PlannedTodos()
-                                BlockTimeline(plan: plan, now: isToday ? ctx.date : nil, open: { openBlock = BlockRef(date: model.selectedDate, blockID: $0) })
+                                BlockTimeline(plan: plan, now: isToday ? ctx.date : nil, open: { openBlock = BlockRef(date: model.selectedDate, blockID: $0) },
+                                              openFree: { freeSlot = $0 })
                             }
                         }
                     } else if model.loading.contains(model.selectedDate) {
@@ -66,6 +68,7 @@ struct TodayView: View {
                 await model.refreshTodos()
             }
             .sheet(item: $openBlock) { ref in BlockDetailView(date: ref.date, blockID: ref.blockID) }
+            .sheet(item: $freeSlot) { FreeTimeView(slot: $0) }
             .sheet(item: $editor) { BlockEditorView(target: $0) }
             .sheet(isPresented: $showCatchUp, onDismiss: { catchUpOffered = model.today }) { CatchUpView() }
             .sheet(isPresented: $model.showWhatNow) { WhatNowView() }
@@ -364,12 +367,19 @@ struct BlockTimeline: View {
     let plan: DayPlan
     let now: Date?
     let open: (String) -> Void
+    let openFree: (FreeSlot) -> Void
 
     var body: some View {
+        let entries = plan.entries
         VStack(alignment: .leading, spacing: 4) {
             SectionLabel(text: "Schedule").padding(.bottom, 8)
-            ForEach(plan.segments.filter { !$0.block.isBookend }) { seg in
-                BlockRow(seg: seg, date: plan.date, now: now, isLast: seg.id == plan.segments.last?.id) { open(seg.block.id) }
+            ForEach(entries) { entry in
+                switch entry {
+                case .block(let seg):
+                    BlockRow(seg: seg, date: plan.date, now: now, isLast: entry.id == entries.last?.id) { open(seg.block.id) }
+                case .free(let slot):
+                    FreeRow(slot: slot, isLast: entry.id == entries.last?.id) { openFree(slot) }
+                }
             }
         }
     }
